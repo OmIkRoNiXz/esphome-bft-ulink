@@ -141,7 +141,7 @@ For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows
 * **Buttons**: `Gate Start (Step-by-Step)`, `Gate Pedestrian`, `Gate 2nd Radio Channel`, `Gate Open`, `Gate Close`, `Gate Stop`, `Refresh Board Info`, `Read Alarm History`, `Restart`, `Safe Mode (OTA)`, `Factory Reset`.
   * *2nd radio channel* does whatever the second channel of your BFT remote is configured to do in the control board menu.
   * *Factory Reset* resets the ESPHome module (Wi-Fi settings and stored state), not the gate control board.
-* **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs / Diag 1`, `Inputs / Diag 2`, `Wi-Fi RSSI`, `Uptime`.
+* **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs Diag 1`, `Inputs Diag 2`, `Wi-Fi RSSI`, `Uptime`.
 * **Text sensors**: `Gate Status`, `Control Board Firmware`, `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.
 * **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Board Button`.
 * **Web UI** on port 80. It can operate the gate, so remove it or add `auth:` if your network is not trusted.
@@ -196,7 +196,7 @@ The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 * **Direction bit lags.** For about half a second after the motor starts, the board still reports the previous direction. Home Assistant may briefly show the opposite movement before correcting itself.
 * **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
-* **Large raw values.** `Board ID Raw` and `Inputs / Diag` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
+* **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.
 * On ESPHome older than 2025.2, rename `actions:` / `action:` to `services:` / `service:` in the `api:` block.
 

@@ -314,9 +314,9 @@ sensor:
     board_id:
       name: "Board ID Raw"
     diag_1:
-      name: "Inputs / Diag 1 (cmd 0x06)"
+      name: "Inputs Diag 1 (cmd 0x06)"
     diag_2:
-      name: "Inputs / Diag 2 (cmd 0x07)"
+      name: "Inputs Diag 2 (cmd 0x07)"
 
   - platform: wifi_signal
     name: "Wi-Fi RSSI"
