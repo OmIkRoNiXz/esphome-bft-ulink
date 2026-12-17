@@ -1,0 +1,348 @@
+# ESPHome firmware for the BFT B-Eba Wi-Fi EVO module.
+# Replaces the stock BebaEvo firmware and talks to the BFT control board
+# over U-Link, exposing the gate to Home Assistant through the native API.
+#
+# Tested on: BFT Deimos Ultra BT A (control board "Merak 600 v3.14"), single motor.
+# See README.md before flashing.
+
+substitutions:
+  name: bft-gate
+  friendly_name: "BFT Gate"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  comment: "ESPHome replacement firmware for the BFT B-Eba Wi-Fi EVO module (U-Link)"
+
+esp32:
+  board: esp32dev
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+# BFT U-Link component from this repository.
+# If you build from a clone of the repo, use the local source below.
+# To pull it straight from GitHub instead, replace the block with:
+#   external_components:
+#     - source: github://OmIkRoNiXz/esphome-bft-ulink@main
+#       components: [ bft_ulink ]
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ bft_ulink ]
+
+# Logs go to UART0 (the programming port); U-Link uses UART1 on GPIO5/GPIO18.
+logger:
+  level: INFO
+
+# Home Assistant native API, plus low-level actions for EEPROM access and raw U-Link frames.
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # On ESPHome older than 2025.2 rename "actions:" to "services:" (and "action:" to "service:").
+  actions:
+    - action: read_eeprom
+      variables:
+        address: int
+      then:
+        - lambda: |-
+            id(bft_gate).read_eeprom_4bytes(static_cast<uint16_t>(address));
+
+    - action: write_eeprom
+      variables:
+        address: int
+        value: int
+      then:
+        - lambda: |-
+            id(bft_gate).write_eeprom_byte(static_cast<uint16_t>(address), static_cast<uint8_t>(value));
+
+    - action: send_raw_ulink
+      variables:
+        cmd: int
+        data_hex: string
+      then:
+        - lambda: |-
+            std::vector<uint8_t> payload;
+            for (size_t i = 0; i + 1 < data_hex.size() && payload.size() < 4; i += 2) {
+              char hi = data_hex[i];
+              char lo = data_hex[i + 1];
+              auto h2n = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                return -1;
+              };
+              int h = h2n(hi);
+              int l = h2n(lo);
+              if (h >= 0 && l >= 0) {
+                payload.push_back(static_cast<uint8_t>((h << 4) | l));
+              }
+            }
+            id(bft_gate).send_raw_command(static_cast<uint8_t>(cmd), 0x00, payload);
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+safe_mode:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "BFT-Gate-Fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+# Local web UI. It can operate the gate: anyone on your network who can reach
+# port 80 can open it. Remove this block, or add "auth:", if that is a concern.
+web_server:
+  port: 80
+  version: 3
+
+time:
+  - platform: sntp
+    id: sntp_time
+
+# ==============================================================================
+# BFT U-Link bus: UART1, TX=GPIO5, RX=GPIO18, 38400 8N1 (as used by the stock firmware)
+# ==============================================================================
+uart:
+  id: ulink_uart
+  tx_pin: GPIO5
+  rx_pin: GPIO18
+  baud_rate: 38400
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  rx_buffer_size: 256
+
+bft_ulink:
+  id: bft_gate
+  uart_id: ulink_uart
+  board_address: 0x00
+  poll_interval: 500ms
+  diag_poll_interval: 15s
+  response_timeout: 200ms
+  force_dual_motor: false   # Auto-detected from EEPROM 0x0760; set true to force two motors
+
+# ==============================================================================
+# LEDs (GPIO32 and GPIO33, both active LOW)
+# ==============================================================================
+# GPIO33: red diagnostic LED, driven by ESPHome's status_led (blinks on Wi-Fi/API problems)
+status_led:
+  pin:
+    number: GPIO33
+    inverted: true
+
+# GPIO32: green status LED, on while both Wi-Fi and U-Link are up
+output:
+  - platform: gpio
+    id: led_status_green
+    pin:
+      number: GPIO32
+      inverted: true
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - lambda: "return id(bft_gate).is_ulink_connected();"
+          then:
+            - output.turn_on: led_status_green
+          else:
+            - output.turn_off: led_status_green
+
+# ==============================================================================
+# Gate (cover entity)
+# ==============================================================================
+cover:
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    name: "Gate"
+    device_class: gate
+    position_max: 100       # Raw position the board reports when fully open
+    open_dir_bit: 0         # Motor direction bit while opening; 0 on Merak 600. If HA shows Opening/Closing swapped, use 1
+    invert_position: false  # Set true if the board reports 0 = open, 100 = closed
+    invert_direction: false
+
+# ==============================================================================
+# Command buttons (the same actions the BFT app offered)
+# ==============================================================================
+button:
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: start
+    name: "Gate Start (Step-by-Step)"
+    icon: "mdi:gate"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: pedestrian
+    name: "Gate Pedestrian"
+    icon: "mdi:walk"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: radio_2ch
+    name: "Gate 2nd Radio Channel"
+    icon: "mdi:remote"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: open
+    name: "Gate Open"
+    icon: "mdi:gate-open"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: close
+    name: "Gate Close"
+    icon: "mdi:gate"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: stop
+    name: "Gate Stop"
+    icon: "mdi:stop"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: refresh_info
+    name: "Refresh Board Info"
+    entity_category: diagnostic
+    icon: "mdi:refresh"
+
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    action: refresh_alarms
+    name: "Read Alarm History"
+    entity_category: diagnostic
+    icon: "mdi:history"
+
+  # System buttons (also reachable from the physical button on GPIO35)
+  - platform: restart
+    id: restart_btn
+    name: "Restart"
+
+  - platform: safe_mode
+    id: safe_mode_btn
+    name: "Safe Mode (OTA)"
+
+  - platform: factory_reset
+    id: factory_reset_btn
+    name: "Factory Reset"
+
+# ==============================================================================
+# Binary sensors and the physical button on the module (GPIO35, active LOW)
+# ==============================================================================
+binary_sensor:
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    ulink_connected:
+      name: "U-Link Connected"
+    moving:
+      name: "Gate Moving"
+    error_active:
+      name: "Gate Error Active"
+
+  # GPIO35 is input-only and has an external pull-up.
+  # - Hold for 5 s or longer -> factory reset (same as the stock firmware)
+  # - 4 quick presses       -> safe mode for OTA (the stock firmware used 4 presses within 3 s)
+  - platform: gpio
+    name: "Board Button"
+    entity_category: diagnostic
+    pin:
+      number: GPIO35
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+    on_multi_click:
+      - timing:
+          - ON for at least 5s
+        then:
+          - logger.log: "Board button held >= 5s -> Factory Reset!"
+          - button.press: factory_reset_btn
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at most 0.5s
+          - ON for at most 0.5s
+          - OFF for at least 0.5s
+        then:
+          - logger.log: "Board button 4x click -> Safe Mode (OTA)!"
+          - button.press: safe_mode_btn
+
+# ==============================================================================
+# Numeric state and diagnostic sensors
+# ==============================================================================
+sensor:
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    gate_state:
+      name: "Gate State Code (FaseGate)"
+    error_code:
+      name: "Error Code (CodErr)"
+    motor_a_phase:
+      name: "Motor Phase"
+    motor_a_direction:
+      name: "Motor Direction"
+    motor_a_position:
+      name: "Gate Position"
+    # Single-leaf operators (such as the Deimos with a Merak board) have one motor.
+    # Uncomment these for swing gates with two leaves / two motors:
+    # motor_b_phase:
+    #   name: "Motor B Phase"
+    # motor_b_direction:
+    #   name: "Motor B Direction"
+    # motor_b_position:
+    #   name: "Motor B Position"
+    last_alarm_index:
+      name: "Last Alarm Index"
+    last_alarm_code:
+      name: "Last Alarm Error Code"
+    last_alarm_manoeuvres:
+      name: "Last Alarm Manoeuvre Count"
+    board_id:
+      name: "Board ID Raw"
+    diag_1:
+      name: "Inputs / Diag 1 (cmd 0x06)"
+    diag_2:
+      name: "Inputs / Diag 2 (cmd 0x07)"
+
+  - platform: wifi_signal
+    name: "Wi-Fi RSSI"
+    update_interval: 60s
+
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+
+# ==============================================================================
+# Text sensors
+# ==============================================================================
+text_sensor:
+  - platform: bft_ulink
+    bft_ulink_id: bft_gate
+    board_firmware:
+      name: "Control Board Firmware"
+    gate_state_text:
+      name: "Gate Status"
+    alarm_history:
+      name: "Alarm History"
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+    ssid:
+      name: "Wi-Fi SSID"
+    mac_address:
+      name: "MAC Address"

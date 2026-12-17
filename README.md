@@ -1,0 +1,211 @@
+# ESPHome for the BFT B-Eba Wi-Fi EVO module
+
+Replacement [ESPHome](https://esphome.io) firmware for the **BFT B-Eba Wi-Fi EVO** module, the ESP32-based Wi-Fi add-on for BFT gate operators. The module talks to the gate control board over BFT's U-Link serial bus. With this firmware it reports to [Home Assistant](https://www.home-assistant.io) directly over the local network, with no BFT cloud and no BFT app.
+
+In Home Assistant you get:
+
+* a **gate cover** with open, close, stop and the live position;
+* **buttons** for every command the BFT app offered;
+* **diagnostics**: control board firmware, error codes and alarm history.
+
+> [!WARNING]
+> **Read this before you start.**
+> * This project is not affiliated with, endorsed by or supported by BFT S.p.A. "BFT", "B-Eba" and product names are trademarks of their owners.
+> * Flashing **replaces the stock firmware**. The BFT app, the BFT cloud and the module's Bluetooth control stop working until you restore your backup.
+> * You do this **at your own risk**. A gate is heavy moving machinery. Safety functions (photocells, obstacle detection, force limits) stay in the control board and are not touched. Still, test with someone watching the gate.
+> * The `write_eeprom` and `send_raw_ulink` actions can change your control board's configuration. Do not use them unless you know exactly what you are writing.
+
+## Status
+
+| | |
+| :--- | :--- |
+| **Tested on** | BFT Deimos Ultra BT A sliding gate operator, control board reporting `Merak 600 v3.14`, single motor |
+| **Stock module firmware replaced** | BebaEvo v5.0.3 (ESP32-D0WD-V3, 16 MB flash) |
+| **ESPHome** | 2026.11 (Home Assistant ESPHome Device Builder) |
+
+Verified on that gate:
+
+* U-Link communication, board firmware string, status, error code and alarm history
+* Full open and close cycles, with the position tracked live from 0 to 100 and back
+* Stopping part-way: the position is held and reported correctly
+* Opening/closing state, with `open_dir_bit: 0`
+
+Implemented but **not verified** on real hardware yet: *Pedestrian*, *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
+
+## Hardware
+
+### Module pinout
+
+These pins are what the stock firmware uses. They are already set in `bft-gate.yaml`.
+
+| Function | ESP32 pin | Notes |
+| :--- | :--- | :--- |
+| U-Link TX | `GPIO5` | UART1, 38400 8N1 |
+| U-Link RX | `GPIO18` | UART1, 38400 8N1 |
+| Green LED | `GPIO32` | Active LOW. On while Wi-Fi and U-Link are both up |
+| Red LED | `GPIO33` | Active LOW. ESPHome `status_led` (blinks on problems) |
+| Button | `GPIO35` | Active LOW, input-only. Hold ≥ 5 s → factory reset; press 4× → safe mode (OTA) |
+
+### Connecting for the first flash
+
+The first flash has to be done over a serial cable. After that, ESPHome updates over Wi-Fi.
+
+You need a **3.3 V USB-to-serial adapter** (CH340, CP2102, FT232 or similar) and Python [`esptool`](https://github.com/espressif/esptool) (`pip install esptool`).
+
+<!-- TODO(author): describe the programming header on the B-Eba Wi-Fi EVO module:
+     which pads/pins are GND, 3V3, TX (U0TXD), RX (U0RXD), GPIO0 and EN,
+     whether the module must be unplugged from the control board while flashing,
+     how to enter download mode (hold GPIO0 low during reset/power-up),
+     and add a photo (docs/img/...). -->
+
+> **TODO:** programming header pinout and photo.
+
+Wire the adapter's TX to the module's RX and RX to TX. Connect GND, and power the module from 3.3 V. **Never 5 V.**
+
+## Installation
+
+### 1. Back up the stock firmware
+
+Do this first. It is your only way back to the original firmware.
+
+```bash
+tools/backup_flash.sh /dev/ttyUSB0 bft-stock-backup.bin
+```
+
+The script reads the whole 16 MB flash in chunks and retries chunks that fail. Some USB-serial adapters drop bytes on long reads. On a reliable adapter a plain `esptool --port /dev/ttyUSB0 read_flash 0 0x1000000 bft-stock-backup.bin` does the same.
+
+Your port name will differ: `/dev/ttyUSB0` on Linux, `/dev/cu.usbserial-XXXX` on macOS, `COM3` on Windows.
+
+> [!CAUTION]
+> The backup contains **device-unique credentials**: the module's cloud certificate and private key, and your Wi-Fi settings. Keep it private. **Never publish it** or attach it to an issue. `*.bin` is in `.gitignore` for that reason.
+
+### 2. Configure
+
+```bash
+cp secrets.yaml.example secrets.yaml
+openssl rand -base64 32      # paste the output as api_encryption_key
+```
+
+Fill in your Wi-Fi details and passwords in `secrets.yaml`. In `bft-gate.yaml` you may want to change `name` / `friendly_name` under `substitutions:`.
+
+### 3. Build and flash
+
+**Option A: ESPHome command line**
+
+```bash
+pip install esphome
+esphome run bft-gate.yaml          # choose the serial port for the first flash
+```
+
+**Option B: Home Assistant ESPHome Device Builder**
+
+1. Copy `bft-gate.yaml` and the whole `components/` folder into your ESPHome config folder (`/config/esphome/` or `/homeassistant/esphome/`).
+   * Alternatively, copy only the YAML and pull the component straight from GitHub:
+
+     ```yaml
+     external_components:
+       - source: github://OmIkRoNiXz/esphome-bft-ulink@main
+         components: [ bft_ulink ]
+     ```
+2. Add the four secrets to the Device Builder's `secrets.yaml`.
+3. Choose **Install** → **Plug into this computer** (Chrome or Edge, uses WebSerial).
+   * Alternatively, choose **Manual download** → *Factory format* and flash it yourself:
+
+     ```bash
+     esptool --port /dev/ttyUSB0 write_flash 0x0 bft-gate.factory.bin
+     ```
+
+     Optionally run `esptool --port /dev/ttyUSB0 erase_flash` first, once you have confirmed your backup.
+
+### 4. Add to Home Assistant
+
+Plug the module back into the control board. Within a minute it joins your Wi-Fi, and Home Assistant shows it under **Settings → Devices & services** as a discovered ESPHome device. Click **Add**. If you use the Device Builder, the encryption key is filled in automatically; otherwise paste your `api_encryption_key`.
+
+If Wi-Fi does not connect, the module opens a fallback access point, `BFT-Gate-Fallback`, with a captive portal.
+
+### 5. Check direction and position
+
+Open and close the gate once from Home Assistant while watching it:
+
+| Symptom | Fix in `cover:` |
+| :--- | :--- |
+| Home Assistant shows *Opening* while the gate closes (and the other way round) | Change `open_dir_bit` (`0` ↔ `1`) |
+| Position shows 0 % when the gate is open | `invert_position: true` |
+| Position never reaches 100 % | Read `Gate Position` with the gate fully open and set `position_max` to that value |
+
+For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows every `TX -> (...)` / `RX <- (...)` frame.
+
+## What you get in Home Assistant
+
+* **Cover `Gate`**: open, close, stop, set position. An intermediate position is reached by starting the move and sending *Stop* when the position matches.
+* **Buttons**: `Gate Start (Step-by-Step)`, `Gate Pedestrian`, `Gate 2nd Radio Channel`, `Gate Open`, `Gate Close`, `Gate Stop`, `Refresh Board Info`, `Read Alarm History`, `Restart`, `Safe Mode (OTA)`, `Factory Reset`.
+  * *2nd radio channel* does whatever the second channel of your BFT remote is configured to do in the control board menu.
+  * *Factory Reset* resets the ESPHome module (Wi-Fi settings and stored state), not the gate control board.
+* **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs / Diag 1`, `Inputs / Diag 2`, `Wi-Fi RSSI`, `Uptime`.
+* **Text sensors**: `Gate Status`, `Control Board Firmware`, `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.
+* **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Board Button`.
+* **Web UI** on port 80. It can operate the gate, so remove it or add `auth:` if your network is not trusted.
+
+### Low-level actions
+
+These appear under *Developer tools → Actions*. They are named after the device name; the default is `bft-gate`.
+
+| Action | Fields | What it does |
+| :--- | :--- | :--- |
+| `esphome.bft_gate_read_eeprom` | `address` (decimal, e.g. `840` = `0x0348`) | Reads 4 bytes of control board EEPROM and prints them to the log |
+| `esphome.bft_gate_write_eeprom` | `address`, `value` | **Writes 1 byte** to the control board EEPROM |
+| `esphome.bft_gate_send_raw_ulink` | `cmd` (0–127), `data_hex` (up to 4 bytes, e.g. `"05"`) | Sends a raw U-Link frame and prints the reply to the log |
+
+## Component reference
+
+### `bft_ulink`
+
+```yaml
+bft_ulink:
+  id: bft_gate
+  uart_id: ulink_uart
+  board_address: 0x00        # U-Link address of the control board
+  poll_interval: 500ms       # status + position polling
+  diag_poll_interval: 15s    # diagnostic inputs + last-alarm check
+  response_timeout: 200ms
+  force_dual_motor: false    # default: auto-detect from EEPROM 0x0760
+```
+
+### `cover` platform
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `position_max` | `100` | Raw position value when fully open (1–254) |
+| `open_dir_bit` | `0` | Value of the motor direction bit while opening |
+| `invert_position` | `false` | Use when the board reports 0 = open |
+| `invert_direction` | `false` | Swaps opening and closing after `open_dir_bit` is applied |
+
+### `button` platform
+
+`action:` is one of `start`, `stop`, `open`, `close`, `pedestrian`, `radio_2ch`, `refresh_info`, `refresh_alarms`.
+
+### `sensor` / `binary_sensor` / `text_sensor` platforms
+
+* `sensor`: `gate_state`, `error_code`, `motor_a_phase`, `motor_a_direction`, `motor_a_position`, `motor_b_phase`, `motor_b_direction`, `motor_b_position`, `last_alarm_index`, `last_alarm_code`, `last_alarm_manoeuvres`, `board_id`, `diag_1`, `diag_2`
+* `binary_sensor`: `ulink_connected`, `moving`, `error_active`
+* `text_sensor`: `board_firmware`, `gate_state_text`, `alarm_history`
+
+The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Known limitations
+
+* **Direction bit lags.** For about half a second after the motor starts, the board still reports the previous direction. Home Assistant may briefly show the opposite movement before correcting itself.
+* **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
+* **Large raw values.** `Board ID Raw` and `Inputs / Diag` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
+* **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.
+* On ESPHome older than 2025.2, rename `actions:` / `action:` to `services:` / `service:` in the `api:` block.
+
+## Restoring the stock firmware
+
+```bash
+esptool --port /dev/ttyUSB0 write_flash 0x0 bft-stock-backup.bin
+```
+
+## License
+
+No license has been chosen yet, so the default copyright rules apply. A license will be added later.

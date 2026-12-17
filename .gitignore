@@ -1,0 +1,13 @@
+# Your own secrets
+secrets.yaml
+
+# ESPHome build output
+.esphome/
+*.bin
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
