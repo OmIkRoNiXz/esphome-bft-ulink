@@ -39,6 +39,10 @@ Implemented but **not verified** on real hardware yet: *2nd radio channel*, two-
 
 ## Hardware
 
+![B-Eba Wi-Fi EVO module, top side](docs/img/bebaevo-board.jpg)
+
+*The B-Eba Wi-Fi EVO module, top side: the button and the two status LEDs at the top left, the 4-pin connector at the bottom left, the ESP32-WROVER-E on the right.*
+
 ### Module pinout
 
 These pins are what the stock firmware uses. They are already set in `bft-gate.yaml`.
@@ -63,7 +67,7 @@ You need a **3.3 V USB-to-serial adapter** (CH340, CP2102, FT232 or similar) and
      how to enter download mode (hold GPIO0 low during reset/power-up),
      and add a photo (docs/img/...). -->
 
-> **TODO:** programming header pinout and photo.
+> **TODO:** programming header pinout.
 
 Wire the adapter's TX to the module's RX and RX to TX. Connect GND, and power the module from 3.3 V. **Never 5 V.**
 
