@@ -19,7 +19,7 @@ In Home Assistant you get:
 
 | | |
 | :--- | :--- |
-| **Tested on** | BFT Deimos Ultra BT A sliding gate operator, control board reporting `Merak 600 v3.14`, single motor |
+| **Tested on** | BFT Deimos Ultra BT A600 sliding gate operator, control board reporting `Merak 600 v3.14`, single motor |
 | **Stock module firmware replaced** | BebaEvo v5.0.3 (ESP32-D0WD-V3, 16 MB flash) |
 | **ESPHome** | 2026.11 and 2026.12 (Home Assistant ESPHome Device Builder) |
 

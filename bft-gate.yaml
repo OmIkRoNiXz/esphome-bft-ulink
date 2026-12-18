@@ -2,7 +2,7 @@
 # Replaces the stock BebaEvo firmware and talks to the BFT control board
 # over U-Link, exposing the gate to Home Assistant through the native API.
 #
-# Tested on: BFT Deimos Ultra BT A (control board "Merak 600 v3.14"), single motor.
+# Tested on: BFT Deimos Ultra BT A600 (control board "Merak 600 v3.14"), single motor.
 # See README.md before flashing.
 
 substitutions:
