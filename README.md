@@ -62,15 +62,32 @@ The first flash has to be done over a serial cable. After that, ESPHome updates 
 
 You need a **3.3 V USB-to-serial adapter** (CH340, CP2102, FT232 or similar) and Python [`esptool`](https://github.com/espressif/esptool) (`pip install esptool`).
 
-<!-- TODO(author): describe the programming header on the B-Eba Wi-Fi EVO module:
-     which pads/pins are GND, 3V3, TX (U0TXD), RX (U0RXD), GPIO0 and EN,
-     whether the module must be unplugged from the control board while flashing,
-     how to enter download mode (hold GPIO0 low during reset/power-up),
-     and add a photo (docs/img/...). -->
+The module has no programming header. On its back side (the side with the *BebaWifi LC* label) there are test pads, and wires are soldered to them. The photo shows a module labelled *BebaWifi LC rev6.1*, PCB *1364 Rev.E*, flashed on the bench, unplugged from the control board.
 
-> **TODO:** programming header pinout.
+![Pads used for the first flash, back side of the module](docs/img/bebaevo-flash-pads.svg)
 
-Wire the adapter's TX to the module's RX and RX to TX. Connect GND, and power the module from 3.3 V. **Never 5 V.**
+The same pads on the tested module, with the wires used for the first flash:
+
+![Back side of the module with the pads used for the first flash](docs/img/bebaevo-flash-pads.jpg)
+
+| Pad on the module | Connect to the adapter |
+| :--- | :--- |
+| 3V3 | 3.3 V |
+| TX (U0TXD) | RX |
+| RX (U0RXD) | TX |
+| GPIO0 | GND, for the whole time you use `esptool`. In the photo a wire links it to the GND pad |
+| EN (reset) | Not needed. Touch it to GND for a moment to reset the ESP32 |
+| GND | GND. In the photo the pad is hidden under the joint of the black and yellow wires. The metal shield of the ESP32 module is ground too |
+
+> The pad positions come from one module. The RX and GND pads are hidden under wires in the photo; the drawing shows where they are. Before you power anything, check them with a multimeter in continuity mode against the pins of the ESP32-WROVER-E on the front side: GND = pins 1, 15 and 38 and the metal shield, 3V3 = pin 2, EN = pin 3, GPIO0 = pin 25, RX = pin 34, TX = pin 35.
+
+1. Unplug the module from the control board.
+2. Solder the wires and connect GPIO0 to GND.
+3. Power the module from the adapter. With GPIO0 held low, the ESP32 starts in download mode.
+4. Make the backup and flash (steps 1 and 3 below). If `esptool` cannot connect, swap TX and RX, or touch EN to GND for a moment and try again.
+5. Disconnect GPIO0 from GND, remove the wires, and plug the module back into the control board.
+
+Power the module only from 3.3 V. **Never 5 V.**
 
 ## Installation
 
