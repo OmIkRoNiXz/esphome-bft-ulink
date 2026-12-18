@@ -34,8 +34,9 @@ Verified on that gate:
 * Setting a position from Home Assistant: the gate stopped at 51 % for a 50 % target
 * Photocell interrupted while closing: the board reverses, and Home Assistant follows it
 * Opening/closing state with no lag, taken from the gate state code
+* *2nd radio channel*: the control board acknowledges the command. On the tested board it changed nothing visible: the gate did not move and no state code changed
 
-Implemented but **not verified** on real hardware yet: *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
+Implemented but **not verified** on real hardware yet: two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
 
 ## Hardware
 
@@ -151,7 +152,7 @@ For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows
 
 * **Cover `Gate`**: open, close, stop, set position. An intermediate position is reached by starting the move and sending *Stop* when the position matches.
 * **Buttons**: `Gate Start (Step-by-Step)`, `Gate Pedestrian`, `Gate 2nd Radio Channel`, `Gate Open`, `Gate Close`, `Gate Stop`, `Refresh Board Info`, `Read Alarm History`, `Restart`, `Safe Mode (OTA)`, `Factory Reset`.
-  * *2nd radio channel* does whatever the second channel of your BFT remote is configured to do in the control board menu.
+  * *2nd radio channel* does whatever the second channel of your BFT remote is configured to do in the control board menu. If that channel has no function assigned, the board accepts the command and nothing happens.
   * *Factory Reset* resets the ESPHome module (Wi-Fi settings and stored state), not the gate control board.
 * **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs Diag 1`, `Inputs Diag 2`, `Wi-Fi RSSI`, `Uptime`.
 * **Text sensors**: `Gate Status`, `Control Board Firmware`, `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.

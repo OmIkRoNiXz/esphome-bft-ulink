@@ -68,7 +68,7 @@ If `(byte0 & 0xBF) == 0xA0`, the control board is busy. The request is then repe
 | `0x06` | Close | `(83000689)` |
 | `0x07` | 2nd radio channel | `(8300078A)` |
 
-The *2nd radio channel* action does whatever the control board's second radio channel is configured to do (often pedestrian opening or an auxiliary output). That setting lives in the control board menu.
+The *2nd radio channel* action does whatever the control board's second radio channel is configured to do (often pedestrian opening or an auxiliary output). That setting lives in the control board menu. On the tested Merak 600 the board answered `0x07` with an ACK (`00 00 00 00`, about 27 ms) and nothing changed: no movement, no `FaseGate` change, no change in the diagnostic inputs.
 
 ### Status (`cmd 0x08`)
 
