@@ -21,16 +21,16 @@ In Home Assistant you get:
 | :--- | :--- |
 | **Tested on** | BFT Deimos Ultra BT A sliding gate operator, control board reporting `Merak 600 v3.14`, single motor |
 | **Stock module firmware replaced** | BebaEvo v5.0.3 (ESP32-D0WD-V3, 16 MB flash) |
-| **ESPHome** | 2026.11 (Home Assistant ESPHome Device Builder) |
+| **ESPHome** | 2026.11 and 2026.12 (Home Assistant ESPHome Device Builder) |
 
 Verified on that gate:
 
 * U-Link communication, board firmware string, status, error code and alarm history
 * Full open and close cycles, with the position tracked live from 0 to 100 and back
-* Stopping part-way: the position is held and reported correctly
+* Pedestrian opening: the gate opens to the pedestrian width (position ~20) and stops there
 * Opening/closing state, with `open_dir_bit: 0`
 
-Implemented but **not verified** on real hardware yet: *Pedestrian*, *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
+Implemented but **not verified** on real hardware yet: *Stop* in the middle of a movement, *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
 
 ## Hardware
 
@@ -133,6 +133,9 @@ Open and close the gate once from Home Assistant while watching it:
 | Position shows 0 % when the gate is open | `invert_position: true` |
 | Position never reaches 100 % | Read `Gate Position` with the gate fully open and set `position_max` to that value |
 
+> [!NOTE]
+> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested Merak 600 the gate closed by itself about 2 minutes after both a full opening and a pedestrian opening. Over that time the firmware sent no command; the board's own state code went `6 → 9 → 12`. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
+
 For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows every `TX -> (...)` / `RX <- (...)` frame.
 
 ## What you get in Home Assistant
@@ -194,7 +197,8 @@ The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Known limitations
 
-* **Direction bit lags.** For about half a second after the motor starts, the board still reports the previous direction. Home Assistant may briefly show the opposite movement before correcting itself.
+* **Direction bit lags.** For about half a second after the motor starts, the board still reports the previous direction. Home Assistant may briefly show the opposite movement before correcting itself. The gate state code (`FaseGate`) changes at once, so it could replace the direction bit in a future version (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)).
+* **Position glitch at the end of a full close.** On the tested gate the position read `98` for a single poll just before settling at `0`. In Home Assistant the cover may flick to 98 % for about a second.
 * **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
 * **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.

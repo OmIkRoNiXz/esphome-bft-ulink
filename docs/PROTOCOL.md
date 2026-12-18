@@ -86,6 +86,30 @@ Observed on a Merak 600 (v3.14), single motor:
 * Motor A position runs from `0` (fully closed) to `100` (fully open).
 * `DirMotA` is `0` while opening and `1` while closing. In the cover platform this is `open_dir_bit: 0`.
 * `DirMotA` seems to change about one poll (≈0.5 s) after the motor starts. Until then the previous direction is still reported.
+* At the very end of a full close, the motor A position was once read as `98` for a single poll, then `0`. Raw positions up to `101` are reported at the fully open end.
+
+### Gate state codes (`FaseGate`)
+
+Values seen on a Merak 600 (v3.14). The names are interpretations from the observed sequences, not BFT terminology.
+
+| Code | Observed meaning |
+| :--- | :--- |
+| `0` | Closed, idle |
+| `1` | Command received (seen briefly before `2`) |
+| `2` | About to open (≈0.5 s, likely the pre-flash before the motor starts) |
+| `5` | Opening |
+| `6` | Stopped open: fully open or at the pedestrian width. The automatic-close timer runs here |
+| `8` | Close command received while open (seen once, before `9`) |
+| `9` | About to close (≈0.5 s pre-flash) |
+| `12` | Closing |
+
+Typical sequences:
+
+* Open (full or pedestrian): `0 → 2 → 5 → 6`
+* Automatic close: `6 → 9 → 12 → 0`
+* Close on command: `6 → 8 → 9 → 12 → 0`
+
+Unlike `DirMotA`, `FaseGate` switches to `5` / `12` as soon as the movement starts. Codes for a stop mid-way, obstacle reversal and error states have not been recorded yet.
 
 ## EEPROM addresses
 
