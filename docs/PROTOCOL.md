@@ -85,7 +85,7 @@ Observed on a Merak 600 (v3.14), single motor:
 
 * Motor A position runs from `0` (fully closed) to `100` (fully open); raw values up to `101` appear at the open end.
 * `DirMotA` is `0` while opening and `1` while closing (`open_dir_bit: 0`).
-* `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
+* `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `51`/`54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
 * At the end of a full close the position was once read as `98` for a single poll before `0` (not reproduced in later tests).
 
 ### Gate state codes (`FaseGate`)
@@ -123,7 +123,7 @@ Automatic close on this board: about 136–138 s after a full opening and about 
 | Value | Observed meaning |
 | :--- | :--- |
 | `0` | Idle |
-| `54`, `60` | Pre-flash before a start; the motor is not turning yet |
+| `51`, `54`, `60` | Pre-flash before a start; the motor is not turning yet |
 | `2` | Accelerating (≈1 s) |
 | `3` | Running |
 | `20` | Braking: after *Stop*, before a reversal, at the open end |
