@@ -54,6 +54,14 @@ static constexpr uint16_t EEPROM_ADDR_ALARM_HISTORY = 0x0388;  // 30 entries x 4
 static constexpr uint16_t EEPROM_ADDR_MOTOR_COUNT = 0x0760;    // 1 or 0xFF = single motor, 2 = dual motor
 static constexpr uint8_t ALARM_HISTORY_COUNT = 30;
 
+// Direction of travel, as far as the status tells it
+enum class Motion : uint8_t {
+  STOPPED,  // motor A (and B) idle and the gate state code is not a movement code
+  OPENING,
+  CLOSING,
+  MOVING,   // a motor runs but the gate state code does not tell the direction
+};
+
 struct GateStatus {
   uint8_t gate_phase{0};         // FaseGate (resp[2] of cmd 0x08)
   uint8_t error_code{0};         // CodErr   (resp[3] of cmd 0x08)
@@ -65,13 +73,38 @@ struct GateStatus {
   uint8_t motor_b_pos{0xFF};     // PosMotB  (resp[0] of cmd 0x04)
   bool single_motor{true};       // Auto-detected via EEPROM 0x0760
   bool valid{false};
+  bool use_gate_state{true};     // Derive the direction from FaseGate codes (see docs/PROTOCOL.md)
 
-  bool is_stopped() const {
+  bool motors_idle() const {
     if (single_motor) {
       return motor_a_phase == 0;
     }
     return motor_a_phase == 0 && motor_b_phase == 0;
   }
+
+  // FaseGate codes observed on a Merak 600 (v3.14):
+  //   1 = command received / reversing to open, 2 = pre-flash before opening, 5 = opening
+  //   8 = close command received, 9 = pre-flash before closing, 12 = closing
+  // They switch at once, while DirMotA only updates once the motor actually turns.
+  Motion motion() const {
+    if (use_gate_state) {
+      switch (gate_phase) {
+        case 1:
+        case 2:
+        case 5:
+          return Motion::OPENING;
+        case 8:
+        case 9:
+        case 12:
+          return Motion::CLOSING;
+        default:
+          break;
+      }
+    }
+    return motors_idle() ? Motion::STOPPED : Motion::MOVING;
+  }
+
+  bool is_stopped() const { return motion() == Motion::STOPPED; }
 };
 
 struct AlarmEntry {
@@ -104,6 +137,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   void set_poll_interval(uint32_t ms) { this->poll_interval_ms_ = ms; }
   void set_diag_poll_interval(uint32_t ms) { this->diag_poll_interval_ms_ = ms; }
   void set_response_timeout(uint32_t ms) { this->response_timeout_ms_ = ms; }
+  void set_direction_from_gate_state(bool use) { this->status_.use_gate_state = use; }
   void set_force_dual_motor(bool dual) {
     this->force_dual_motor_ = dual;
     if (dual) {

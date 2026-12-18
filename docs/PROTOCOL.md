@@ -83,33 +83,64 @@ The *2nd radio channel* action does whatever the control board's second radio ch
 
 Observed on a Merak 600 (v3.14), single motor:
 
-* Motor A position runs from `0` (fully closed) to `100` (fully open).
-* `DirMotA` is `0` while opening and `1` while closing. In the cover platform this is `open_dir_bit: 0`.
-* `DirMotA` seems to change about one poll (≈0.5 s) after the motor starts. Until then the previous direction is still reported.
-* At the very end of a full close, the motor A position was once read as `98` for a single poll, then `0`. Raw positions up to `101` are reported at the fully open end.
+* Motor A position runs from `0` (fully closed) to `100` (fully open); raw values up to `101` appear at the open end.
+* `DirMotA` is `0` while opening and `1` while closing (`open_dir_bit: 0`).
+* `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
+* At the end of a full close the position was once read as `98` for a single poll before `0` (not reproduced in later tests).
 
 ### Gate state codes (`FaseGate`)
 
-Values seen on a Merak 600 (v3.14). The names are interpretations from the observed sequences, not BFT terminology.
+Values seen on a Merak 600 (v3.14). The names are interpretations of the observed sequences, not BFT terminology.
 
 | Code | Observed meaning |
 | :--- | :--- |
-| `0` | Closed, idle |
-| `1` | Command received (seen briefly before `2`) |
-| `2` | About to open (≈0.5 s, likely the pre-flash before the motor starts) |
+| `0` | Stopped, automatic close **not** pending: closed, or stopped by *Stop* anywhere (also when fully open) |
+| `1` | Start command received; also seen when reversing from closing to opening |
+| `2` | Pre-flash before opening (≈0.5 s, motor not turning yet) |
 | `5` | Opening |
-| `6` | Stopped open: fully open or at the pedestrian width. The automatic-close timer runs here |
-| `8` | Close command received while open (seen once, before `9`) |
-| `9` | About to close (≈0.5 s pre-flash) |
+| `6` | Stopped with the automatic-close timer running: fully open, at the pedestrian width, or stopped by *Start* (step-by-step) |
+| `8` | Close command received while stopped |
+| `9` | Pre-flash before closing (≈0.5 s) |
 | `12` | Closing |
 
-Typical sequences:
+Sequences seen:
 
-* Open (full or pedestrian): `0 → 2 → 5 → 6`
-* Automatic close: `6 → 9 → 12 → 0`
-* Close on command: `6 → 8 → 9 → 12 → 0`
+| Situation | `FaseGate` |
+| :--- | :--- |
+| Open (full or pedestrian) from closed | `0 → (1) → 2 → 5 → 6` |
+| Close on command | `6`/`0` `→ 8 → 9 → 12 → 0` |
+| Automatic close | `6 → 9 → 12 → 0` |
+| *Stop* while moving | `5`/`12` `→ 0` (the automatic close is not started) |
+| *Close* while opening | `5 → 12`: immediate reversal, no pre-flash |
+| *Open* while closing | `12 → 1 → 5`: the motor stops completely for one poll, then restarts |
+| Photocell interrupted while closing | `12 → 5 → 6`: immediate reversal to fully open; `CodErr` stays `0` |
+| *Start* pressed three times | `0 → 1 → 2 → 5` (open), `→ 6` (stop), `→ 8 → 9 → 12 → 0` (close) |
 
-Unlike `DirMotA`, `FaseGate` switches to `5` / `12` as soon as the movement starts. Codes for a stop mid-way, obstacle reversal and error states have not been recorded yet.
+Automatic close on this board: about 136–138 s after a full opening and about 119 s after a pedestrian opening. It also runs after a photocell reversal. *Stop* cancels it; a stop caused by *Start* does not (`FaseGate` stays `6`).
+
+### Motor phase (`FaseMotA`)
+
+| Value | Observed meaning |
+| :--- | :--- |
+| `0` | Idle |
+| `54`, `60` | Pre-flash before a start; the motor is not turning yet |
+| `2` | Accelerating (≈1 s) |
+| `3` | Running |
+| `20` | Braking: after *Stop*, before a reversal, at the open end |
+| `21` | Stopping at the closed end (seen once) |
+
+### Diagnostic inputs (`cmd 0x06` / `0x07`)
+
+Not decoded yet. With the 15 s diagnostic poll, these values were seen:
+
+| State | `cmd 0x06` | `cmd 0x07` |
+| :--- | :--- | :--- |
+| Closed | `01 00 01 80` | `00 00 00 00` |
+| Moving | `01 00 00 80` | `03 00 00 00` |
+| Open, automatic close pending | `01 00 05 80` | `02 00 00 00` |
+| Open after *Stop* | `01 00 05 80` | `00 00 00 00` |
+
+Byte 3 of `0x06` looks like limit-switch inputs, and byte 0 of `0x07` like the automatic-close state. A short photocell interruption was missed between two polls; a faster poll is needed to map the safety inputs.
 
 ## EEPROM addresses
 

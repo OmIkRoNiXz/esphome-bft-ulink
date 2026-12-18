@@ -12,6 +12,7 @@ CONF_POLL_INTERVAL = "poll_interval"
 CONF_DIAG_POLL_INTERVAL = "diag_poll_interval"
 CONF_RESPONSE_TIMEOUT = "response_timeout"
 CONF_FORCE_DUAL_MOTOR = "force_dual_motor"
+CONF_DIRECTION_FROM_GATE_STATE = "direction_from_gate_state"
 
 bft_ulink_ns = cg.esphome_ns.namespace("bft_ulink")
 BftUlinkComponent = bft_ulink_ns.class_("BftUlinkComponent", cg.Component, uart.UARTDevice)
@@ -31,6 +32,7 @@ CONFIG_SCHEMA = (
                 CONF_RESPONSE_TIMEOUT, default="200ms"
             ): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_FORCE_DUAL_MOTOR, default=False): cv.boolean,
+            cv.Optional(CONF_DIRECTION_FROM_GATE_STATE, default=True): cv.boolean,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -48,3 +50,4 @@ async def to_code(config):
     cg.add(var.set_diag_poll_interval(config[CONF_DIAG_POLL_INTERVAL]))
     cg.add(var.set_response_timeout(config[CONF_RESPONSE_TIMEOUT]))
     cg.add(var.set_force_dual_motor(config[CONF_FORCE_DUAL_MOTOR]))
+    cg.add(var.set_direction_from_gate_state(config[CONF_DIRECTION_FROM_GATE_STATE]))

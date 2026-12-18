@@ -28,9 +28,14 @@ Verified on that gate:
 * U-Link communication, board firmware string, status, error code and alarm history
 * Full open and close cycles, with the position tracked live from 0 to 100 and back
 * Pedestrian opening: the gate opens to the pedestrian width (position ~20) and stops there
-* Opening/closing state, with `open_dir_bit: 0`
+* *Stop* in the middle of a movement, and *Close*/*Open* again from there
+* Reversal by command in both directions
+* *Start* (step-by-step): open → stop → close
+* Setting a position from Home Assistant: the gate stopped at 51 % for a 50 % target
+* Photocell interrupted while closing: the board reverses, and Home Assistant follows it
+* Opening/closing state with no lag, taken from the gate state code
 
-Implemented but **not verified** on real hardware yet: *Stop* in the middle of a movement, *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
+Implemented but **not verified** on real hardware yet: *2nd radio channel*, two-motor (swing gate) boards, EEPROM write. Reports from other BFT boards are welcome. Please include the `Control Board Firmware` value.
 
 ## Hardware
 
@@ -129,12 +134,12 @@ Open and close the gate once from Home Assistant while watching it:
 
 | Symptom | Fix in `cover:` |
 | :--- | :--- |
-| Home Assistant shows *Opening* while the gate closes (and the other way round) | Change `open_dir_bit` (`0` ↔ `1`) |
+| Home Assistant shows *Opening* while the gate closes (and the other way round) | Set `direction_from_gate_state: false` under `bft_ulink:`. Then, if it is still swapped, change `open_dir_bit` (`0` ↔ `1`) |
 | Position shows 0 % when the gate is open | `invert_position: true` |
 | Position never reaches 100 % | Read `Gate Position` with the gate fully open and set `position_max` to that value |
 
 > [!NOTE]
-> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested Merak 600 the gate closed by itself about 2 minutes after both a full opening and a pedestrian opening. Over that time the firmware sent no command; the board's own state code went `6 → 9 → 12`. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
+> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested Merak 600 the gate closed by itself about 2 minutes after both a full opening and a pedestrian opening. Over that time the firmware sent no command; the board's own state code went `6 → 9 → 12`. *Stop* cancels the pending close; a stop through *Start (step-by-step)* does not. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
 
 For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows every `TX -> (...)` / `RX <- (...)` frame.
 
@@ -172,16 +177,19 @@ bft_ulink:
   diag_poll_interval: 15s    # diagnostic inputs + last-alarm check
   response_timeout: 200ms
   force_dual_motor: false    # default: auto-detect from EEPROM 0x0760
+  direction_from_gate_state: true  # opening/closing from the gate state code (see below)
 ```
+
+With `direction_from_gate_state: true`, the opening/closing state comes from the control board's gate state code (`FaseGate`). It switches the moment a movement starts. The codes are only confirmed on a Merak 600. For codes the firmware does not know, it falls back to the motor direction bit and `open_dir_bit`. Set it to `false` to use only the motor direction bit.
 
 ### `cover` platform
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `position_max` | `100` | Raw position value when fully open (1–254) |
-| `open_dir_bit` | `0` | Value of the motor direction bit while opening |
+| `open_dir_bit` | `0` | Value of the motor direction bit while opening. Used only when the gate state code gives no direction |
 | `invert_position` | `false` | Use when the board reports 0 = open |
-| `invert_direction` | `false` | Swaps opening and closing after `open_dir_bit` is applied |
+| `invert_direction` | `false` | Swaps opening and closing after `open_dir_bit` is applied (same condition) |
 
 ### `button` platform
 
@@ -197,8 +205,8 @@ The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Known limitations
 
-* **Direction bit lags.** For about half a second after the motor starts, the board still reports the previous direction. Home Assistant may briefly show the opposite movement before correcting itself. The gate state code (`FaseGate`) changes at once, so it could replace the direction bit in a future version (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)).
-* **Position glitch at the end of a full close.** On the tested gate the position read `98` for a single poll just before settling at `0`. In Home Assistant the cover may flick to 98 % for about a second.
+* **Gate state codes are board-specific.** The movement codes are confirmed only on a Merak 600 (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)). If Home Assistant shows the wrong direction on another board, set `direction_from_gate_state: false`.
+* **Position glitch at the end of a full close.** Once on the tested gate the position read `98` for a single poll just before settling at `0`, and the cover may flick to 98 % for about a second. Later tests did not reproduce it.
 * **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
 * **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.

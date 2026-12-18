@@ -74,12 +74,25 @@ void BftUlinkCover::on_status_update_(const GateStatus &s) {
   }
 
   cover::CoverOperation new_op = cover::COVER_OPERATION_IDLE;
-  if (!s.is_stopped()) {
-    bool is_opening = (s.motor_a_dir == this->open_dir_bit_);
-    if (this->invert_direction_) {
-      is_opening = !is_opening;
+  switch (s.motion()) {
+    case Motion::OPENING:
+      new_op = cover::COVER_OPERATION_OPENING;
+      break;
+    case Motion::CLOSING:
+      new_op = cover::COVER_OPERATION_CLOSING;
+      break;
+    case Motion::MOVING: {
+      // Gate state code unknown (or disabled): fall back to the motor direction bit
+      bool is_opening = (s.motor_a_dir == this->open_dir_bit_);
+      if (this->invert_direction_) {
+        is_opening = !is_opening;
+      }
+      new_op = is_opening ? cover::COVER_OPERATION_OPENING : cover::COVER_OPERATION_CLOSING;
+      break;
     }
-    new_op = is_opening ? cover::COVER_OPERATION_OPENING : cover::COVER_OPERATION_CLOSING;
+    case Motion::STOPPED:
+    default:
+      break;
   }
 
   // Check intermediate target stop condition
