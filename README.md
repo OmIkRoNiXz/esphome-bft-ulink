@@ -31,6 +31,7 @@ Verified on that gate:
 * *Stop* in the middle of a movement, and *Close*/*Open* again from there
 * Reversal by command in both directions
 * *Start* (step-by-step): open → stop → close
+* Radio remote: open → stop → close, with Home Assistant following each step
 * Setting a position from Home Assistant: the gate stopped at 51 % for a 50 % target
 * Photocell interrupted while closing: the board reverses, and Home Assistant follows it
 * Photocell input bit: seen with the gate closed, open and moving
@@ -162,7 +163,7 @@ Open and close the gate once from Home Assistant while watching it:
 | Position never reaches 100 % | Read `Gate Position` with the gate fully open and set `position_max` to that value |
 
 > [!NOTE]
-> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested Merak 600 the gate closed by itself about 2 minutes after both a full opening and a pedestrian opening. Over that time the firmware sent no command; the board's own state code went `6 → 9 → 12`. *Stop* cancels the pending close; a stop through *Start (step-by-step)* does not. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
+> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested gate it runs after both a full opening and a pedestrian opening. *Stop* cancels the pending close; a stop through *Start (step-by-step)* does not. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
 
 For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows every `TX -> (...)` / `RX <- (...)` frame.
 
@@ -229,7 +230,7 @@ The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 ## Known limitations
 
 * **Gate state codes are board-specific.** The movement codes are confirmed only on a Merak 600 (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)). If Home Assistant shows the wrong direction on another board, set `direction_from_gate_state: false`.
-* **Position glitch at the end of a full close.** Once on the tested gate the position read `98` for a single poll just before settling at `0`, and the cover may flick to 98 % for about a second. Later tests did not reproduce it.
+* **Position glitch at the end of a full close.** On the tested gate the position sometimes reads `98` or `99` for a single poll just before settling at `0`, so the position in Home Assistant may jump for about a second.
 * **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
 * **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are only partly decoded, see [docs/PROTOCOL.md](docs/PROTOCOL.md).
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.

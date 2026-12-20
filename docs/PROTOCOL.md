@@ -85,8 +85,8 @@ Observed on a Merak 600 (v3.14), single motor:
 
 * Motor A position runs from `0` (fully closed) to `100` (fully open); raw values up to `101` appear at the open end.
 * `DirMotA` is `0` while opening and `1` while closing (`open_dir_bit: 0`).
-* `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `51`/`54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
-* At the end of a full close the position was once read as `98` for a single poll before `0` (not reproduced in later tests).
+* `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `51`–`54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
+* At the end of a full close the position is sometimes read as `98` or `99` for a single poll just before `0`.
 
 ### Gate state codes (`FaseGate`)
 
@@ -101,6 +101,7 @@ Values seen on a Merak 600 (v3.14). The names are interpretations of the observe
 | `6` | Stopped with the automatic-close timer running: fully open, at the pedestrian width, or stopped by *Start* (step-by-step) |
 | `8` | Close command received while stopped |
 | `9` | Pre-flash before closing (≈0.5 s) |
+| `11` | Seen once, for one poll between `6` and `12` at an automatic close |
 | `12` | Closing |
 
 Sequences seen:
@@ -114,20 +115,21 @@ Sequences seen:
 | *Close* while opening | `5 → 12`: immediate reversal, no pre-flash |
 | *Open* while closing | `12 → 1 → 5`: the motor stops completely for one poll, then restarts |
 | Photocell interrupted while closing | `12 → 5 → 6`: immediate reversal to fully open; `CodErr` stays `0` |
-| *Start* pressed three times | `0 → 1 → 2 → 5` (open), `→ 6` (stop), `→ 8 → 9 → 12 → 0` (close) |
+| *Start* pressed three times (the radio remote's button does the same) | `0 → 1 → 2 → 5` (open), `→ 6` (stop), `→ 8 → 9 → 12 → 0` (close) |
 
-Automatic close on this board: about 131–138 s after a full opening and about 119 s after a pedestrian opening. It also runs after a photocell reversal. Interrupting the photocell while the gate is open restarts the timer: in four cases the gate began to close 118–119 s after the beam was clear again. *Stop* cancels it; a stop caused by *Start* does not (`FaseGate` stays `6`).
+The delay of the automatic close is a setting of the control board (TCA), not part of the protocol. The timer runs after a full opening, a pedestrian opening and a photocell reversal. Interrupting the photocell while the gate is open restarts it. *Stop* cancels it; a stop caused by *Start* does not (`FaseGate` stays `6`).
 
 ### Motor phase (`FaseMotA`)
 
 | Value | Observed meaning |
 | :--- | :--- |
 | `0` | Idle |
-| `51`, `54`, `60` | Pre-flash before a start; the motor is not turning yet |
+| `51`–`54`, `60` | Pre-flash before a start; the motor is not turning yet |
+| `1` | Seen once, for one poll right before `2` |
 | `2` | Accelerating (≈1 s) |
 | `3` | Running |
-| `20` | Braking: after *Stop*, before a reversal, at the open end |
-| `21` | Stopping at the closed end (seen once) |
+| `20` | Braking: after *Stop*, before a reversal, at both ends |
+| `21` | Stopping at an end position (seen a few times, mostly at the closed end) |
 
 ### Diagnostic inputs (`cmd 0x06` / `0x07`)
 
@@ -145,7 +147,7 @@ Bits of the `cmd 0x06` reply, read as a big-endian 32-bit value:
 | Bit | Observed meaning |
 | :--- | :--- |
 | `0x10000000` | Photocell beam interrupted. Confirmed by interrupting the beam with the gate closed and moving |
-| `0x01000000` | Normally set, cleared while a relay contact wired to the board's command input is closed. Seen in 4 of 5 openings by a 0.5 s relay pulse (a 1 s poll can miss a pulse that short), not seen when opening over U-Link |
+| `0x01000000` | Normally set, cleared while a relay contact wired to the board's command input is closed. Seen in 10 of 13 openings by a 0.5 s relay pulse (a 1 s poll can miss a pulse that short). Not seen when opening over U-Link, nor for three 2 s presses of the radio remote (open, stop, close), so it seems to show the wired input only |
 | `0x00000400` | Fully open |
 | `0x00000100` | Fully closed |
 | `0x00000080` | Always set so far. Not identified |
