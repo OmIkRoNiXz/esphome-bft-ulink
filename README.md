@@ -33,6 +33,7 @@ Verified on that gate:
 * *Start* (step-by-step): open → stop → close
 * Setting a position from Home Assistant: the gate stopped at 51 % for a 50 % target
 * Photocell interrupted while closing: the board reverses, and Home Assistant follows it
+* Photocell input bit: seen with the gate closed, open and moving
 * Opening/closing state with no lag, taken from the gate state code
 * *2nd radio channel*: the control board acknowledges the command. On the tested board it changed nothing visible: the gate did not move and no state code changed
 
@@ -173,7 +174,7 @@ For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows
   * *Factory Reset* resets the ESPHome module (Wi-Fi settings and stored state), not the gate control board.
 * **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs Diag 1`, `Inputs Diag 2`, `Wi-Fi RSSI`, `Uptime`.
 * **Text sensors**: `Gate Status`, `Control Board Firmware`, `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.
-* **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Board Button`.
+* **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Gate Photocell` (on while the beam is interrupted), `Board Button`.
 * **Web UI** on port 80. It can operate the gate, so remove it or add `auth:` if your network is not trusted.
 
 ### Low-level actions
@@ -196,7 +197,7 @@ bft_ulink:
   uart_id: ulink_uart
   board_address: 0x00        # U-Link address of the control board
   poll_interval: 500ms       # status + position polling
-  diag_poll_interval: 15s    # diagnostic inputs + last-alarm check
+  diag_poll_interval: 1s     # diagnostic inputs (photocell) + last-alarm check; default 15s
   response_timeout: 200ms
   force_dual_motor: false    # default: auto-detect from EEPROM 0x0760
   direction_from_gate_state: true  # opening/closing from the gate state code (see below)
@@ -220,7 +221,7 @@ With `direction_from_gate_state: true`, the opening/closing state comes from the
 ### `sensor` / `binary_sensor` / `text_sensor` platforms
 
 * `sensor`: `gate_state`, `error_code`, `motor_a_phase`, `motor_a_direction`, `motor_a_position`, `motor_b_phase`, `motor_b_direction`, `motor_b_position`, `last_alarm_index`, `last_alarm_code`, `last_alarm_manoeuvres`, `board_id`, `diag_1`, `diag_2`
-* `binary_sensor`: `ulink_connected`, `moving`, `error_active`
+* `binary_sensor`: `ulink_connected`, `moving`, `error_active`, `photocell` (needs a short `diag_poll_interval`, otherwise short interruptions are missed)
 * `text_sensor`: `board_firmware`, `gate_state_text`, `alarm_history`
 
 The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).

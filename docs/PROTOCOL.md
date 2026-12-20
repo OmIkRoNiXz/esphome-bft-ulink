@@ -116,7 +116,7 @@ Sequences seen:
 | Photocell interrupted while closing | `12 → 5 → 6`: immediate reversal to fully open; `CodErr` stays `0` |
 | *Start* pressed three times | `0 → 1 → 2 → 5` (open), `→ 6` (stop), `→ 8 → 9 → 12 → 0` (close) |
 
-Automatic close on this board: about 136–138 s after a full opening and about 119 s after a pedestrian opening. It also runs after a photocell reversal. *Stop* cancels it; a stop caused by *Start* does not (`FaseGate` stays `6`).
+Automatic close on this board: about 131–138 s after a full opening and about 119 s after a pedestrian opening. It also runs after a photocell reversal. Interrupting the photocell while the gate is open restarts the timer: in four cases the gate began to close 118–119 s after the beam was clear again. *Stop* cancels it; a stop caused by *Start* does not (`FaseGate` stays `6`).
 
 ### Motor phase (`FaseMotA`)
 
@@ -131,16 +131,26 @@ Automatic close on this board: about 136–138 s after a full opening and about 
 
 ### Diagnostic inputs (`cmd 0x06` / `0x07`)
 
-Not decoded yet. With the 15 s diagnostic poll, these values were seen:
+Partly decoded. Values seen on a Merak 600 (v3.14):
 
 | State | `cmd 0x06` | `cmd 0x07` |
 | :--- | :--- | :--- |
 | Closed | `01 00 01 80` | `00 00 00 00` |
 | Moving | `01 00 00 80` | `03 00 00 00` |
-| Open, automatic close pending | `01 00 05 80` | `02 00 00 00` |
-| Open after *Stop* | `01 00 05 80` | `00 00 00 00` |
+| Open, automatic close pending | `01 00 04 80` | `02 00 00 00` |
+| Open after *Stop* | `01 00 04 80` | `00 00 00 00` |
 
-Byte 3 of `0x06` looks like limit-switch inputs, and byte 0 of `0x07` like the automatic-close state. A short photocell interruption was missed between two polls; a faster poll is needed to map the safety inputs.
+Bits of the `cmd 0x06` reply, read as a big-endian 32-bit value:
+
+| Bit | Observed meaning |
+| :--- | :--- |
+| `0x10000000` | Photocell beam interrupted. Confirmed by interrupting the beam with the gate closed and moving |
+| `0x01000000` | Normally set, cleared while a relay contact wired to the board's command input is closed. Seen in 4 of 5 openings by a 0.5 s relay pulse (a 1 s poll can miss a pulse that short), not seen when opening over U-Link |
+| `0x00000400` | Fully open |
+| `0x00000100` | Fully closed |
+| `0x00000080` | Always set so far. Not identified |
+
+Byte 0 of `cmd 0x07` follows the movement and the automatic close: `03` while moving, `02` while the automatic close is pending.
 
 ## EEPROM addresses
 

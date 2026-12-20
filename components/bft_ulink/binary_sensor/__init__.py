@@ -4,6 +4,7 @@ from esphome.components import binary_sensor
 from esphome.const import (
     DEVICE_CLASS_CONNECTIVITY,
     DEVICE_CLASS_MOVING,
+    DEVICE_CLASS_OCCUPANCY,
     DEVICE_CLASS_PROBLEM,
     ENTITY_CATEGORY_DIAGNOSTIC,
 )
@@ -15,6 +16,7 @@ DEPENDENCIES = ["bft_ulink"]
 CONF_ULINK_CONNECTED = "ulink_connected"
 CONF_MOVING = "moving"
 CONF_ERROR_ACTIVE = "error_active"
+CONF_PHOTOCELL = "photocell"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -29,6 +31,9 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_ERROR_ACTIVE): binary_sensor.binary_sensor_schema(
             device_class=DEVICE_CLASS_PROBLEM,
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        ),
+        cv.Optional(CONF_PHOTOCELL): binary_sensor.binary_sensor_schema(
+            device_class=DEVICE_CLASS_OCCUPANCY,
         ),
     }
 )
@@ -45,3 +50,6 @@ async def to_code(config):
     if CONF_ERROR_ACTIVE in config:
         sens = await binary_sensor.new_binary_sensor(config[CONF_ERROR_ACTIVE])
         cg.add(hub.set_error_active_binary_sensor(sens))
+    if CONF_PHOTOCELL in config:
+        sens = await binary_sensor.new_binary_sensor(config[CONF_PHOTOCELL])
+        cg.add(hub.set_photocell_binary_sensor(sens))

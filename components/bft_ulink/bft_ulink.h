@@ -54,6 +54,9 @@ static constexpr uint16_t EEPROM_ADDR_ALARM_HISTORY = 0x0388;  // 30 entries x 4
 static constexpr uint16_t EEPROM_ADDR_MOTOR_COUNT = 0x0760;    // 1 or 0xFF = single motor, 2 = dual motor
 static constexpr uint8_t ALARM_HISTORY_COUNT = 30;
 
+// Bits of the ULINK_CMD_READ_DIAG_1 (0x06) reply, read as a big-endian uint32 (observed on a Merak 600 v3.14)
+static constexpr uint32_t DIAG_1_PHOTOCELL = 0x10000000;  // 1 = beam interrupted
+
 // Direction of travel, as far as the status tells it
 enum class Motion : uint8_t {
   STOPPED,  // motor A (and B) idle and the gate state code is not a movement code
@@ -181,6 +184,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   void set_ulink_connected_binary_sensor(binary_sensor::BinarySensor *s) { this->ulink_connected_sensor_ = s; }
   void set_moving_binary_sensor(binary_sensor::BinarySensor *s) { this->moving_sensor_ = s; }
   void set_error_active_binary_sensor(binary_sensor::BinarySensor *s) { this->error_active_sensor_ = s; }
+  void set_photocell_binary_sensor(binary_sensor::BinarySensor *s) { this->photocell_sensor_ = s; }
 #endif
 
 #ifdef USE_TEXT_SENSOR
@@ -199,6 +203,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
 
   void schedule_status_poll_();
   void schedule_diag_poll_();
+  void handle_diag_1_(uint32_t value);
   void read_firmware_chunk_(uint8_t chunk_idx);
   void read_alarm_history_entry_(uint8_t entry_idx);
   void read_single_alarm_(uint8_t entry_idx);
@@ -264,6 +269,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   binary_sensor::BinarySensor *ulink_connected_sensor_{nullptr};
   binary_sensor::BinarySensor *moving_sensor_{nullptr};
   binary_sensor::BinarySensor *error_active_sensor_{nullptr};
+  binary_sensor::BinarySensor *photocell_sensor_{nullptr};
 #endif
 
 #ifdef USE_TEXT_SENSOR

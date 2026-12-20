@@ -124,7 +124,7 @@ bft_ulink:
   uart_id: ulink_uart
   board_address: 0x00
   poll_interval: 500ms
-  diag_poll_interval: 15s
+  diag_poll_interval: 1s    # Inputs (photocell) and last-alarm check; slower polling misses short interruptions
   response_timeout: 200ms
   force_dual_motor: false   # Auto-detected from EEPROM 0x0760; set true to force two motors
   direction_from_gate_state: true  # Opening/closing from the gate state code (instant); false = motor direction bit only
@@ -251,6 +251,8 @@ binary_sensor:
       name: "Gate Moving"
     error_active:
       name: "Gate Error Active"
+    photocell:              # On while the beam is interrupted
+      name: "Gate Photocell"
 
   # GPIO35 is input-only and has an external pull-up.
   # - Hold for 5 s or longer -> factory reset (same as the stock firmware)

@@ -521,8 +521,14 @@ void BftUlinkComponent::schedule_status_poll_() {
 
 void BftUlinkComponent::schedule_diag_poll_() {
   // Poll inputs/diagnostics (cmd 0x06 and cmd 0x07) if sensors are attached
+  bool need_diag_1 = false;
 #ifdef USE_SENSOR
-  if (this->diag_1_sensor_ != nullptr) {
+  need_diag_1 |= this->diag_1_sensor_ != nullptr;
+#endif
+#ifdef USE_BINARY_SENSOR
+  need_diag_1 |= this->photocell_sensor_ != nullptr;
+#endif
+  if (need_diag_1) {
     UlinkTransaction d1;
     d1.cmd = ULINK_CMD_READ_DIAG_1;
     d1.addr = this->board_addr_;
@@ -530,14 +536,12 @@ void BftUlinkComponent::schedule_diag_poll_() {
     d1.retries_left = 2;
     d1.callback = [this](bool ok, const uint8_t resp[4]) {
       if (!ok) return;
-      uint32_t v = (static_cast<uint32_t>(resp[0]) << 24) | (static_cast<uint32_t>(resp[1]) << 16) |
-                   (static_cast<uint32_t>(resp[2]) << 8) | resp[3];
-      if (!this->diag_1_sensor_->has_state() || this->diag_1_sensor_->state != static_cast<float>(v)) {
-        this->diag_1_sensor_->publish_state(static_cast<float>(v));
-      }
+      this->handle_diag_1_((static_cast<uint32_t>(resp[0]) << 24) | (static_cast<uint32_t>(resp[1]) << 16) |
+                           (static_cast<uint32_t>(resp[2]) << 8) | resp[3]);
     };
     this->enqueue_tx_(d1, false);
   }
+#ifdef USE_SENSOR
   if (this->diag_2_sensor_ != nullptr) {
     UlinkTransaction d2;
     d2.cmd = ULINK_CMD_READ_DIAG_2;
@@ -573,6 +577,22 @@ void BftUlinkComponent::schedule_diag_poll_() {
       }
     }
   });
+}
+
+void BftUlinkComponent::handle_diag_1_(uint32_t value) {
+#ifdef USE_SENSOR
+  if (this->diag_1_sensor_ != nullptr &&
+      (!this->diag_1_sensor_->has_state() || this->diag_1_sensor_->state != static_cast<float>(value))) {
+    this->diag_1_sensor_->publish_state(static_cast<float>(value));
+  }
+#endif
+#ifdef USE_BINARY_SENSOR
+  const bool interrupted = (value & DIAG_1_PHOTOCELL) != 0;
+  if (this->photocell_sensor_ != nullptr &&
+      (!this->photocell_sensor_->has_state() || this->photocell_sensor_->state != interrupted)) {
+    this->photocell_sensor_->publish_state(interrupted);
+  }
+#endif
 }
 
 void BftUlinkComponent::read_single_alarm_(uint8_t entry_idx) {
