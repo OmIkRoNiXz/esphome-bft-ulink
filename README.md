@@ -231,7 +231,7 @@ The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 * **Gate state codes are board-specific.** The movement codes are confirmed only on a Merak 600 (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)). If Home Assistant shows the wrong direction on another board, set `direction_from_gate_state: false`.
 * **Position glitch at the end of a full close.** Once on the tested gate the position read `98` for a single poll just before settling at `0`, and the cover may flick to 98 % for about a second. Later tests did not reproduce it.
 * **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
-* **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are not decoded yet.
+* **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are only partly decoded, see [docs/PROTOCOL.md](docs/PROTOCOL.md).
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.
 * On ESPHome older than 2025.2, rename `actions:` / `action:` to `services:` / `service:` in the `api:` block.
 
@@ -243,4 +243,4 @@ esptool --port /dev/ttyUSB0 write_flash 0x0 bft-stock-backup.bin
 
 ## License
 
-No license has been chosen yet, so the default copyright rules apply. A license will be added later.
+[MIT](LICENSE)
