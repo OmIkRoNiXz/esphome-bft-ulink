@@ -79,14 +79,14 @@ The *2nd radio channel* action does whatever the control board's second radio ch
 | 1 | bit 7 | `DirMotA`: motor A direction |
 | 1 | bits 0–6 | `FaseMotA`: motor A phase (0 = stopped) |
 | 2 | all | `FaseGate`: gate state code |
-| 3 | all | `CodErr`: current error code (0 = no error) |
+| 3 | all | `CodErr`: current error code (0 = no error). Probably the same codes as in the [alarm history](#error-codes); no active error has been seen yet |
 
 Observed on a Merak 600 (v3.14), single motor:
 
 * Motor A position runs from `0` (fully closed) to `100` (fully open); raw values up to `101` appear at the open end.
 * `DirMotA` is `0` while opening and `1` while closing (`open_dir_bit: 0`).
 * `DirMotA` only changes once the motor actually turns. During the pre-flash before a start (motor phase `51`–`54`/`60`) it still shows the previous direction. `FaseGate` changes at once, so the component takes the direction from `FaseGate` (`direction_from_gate_state: true`, the default) and uses `DirMotA` only for codes it does not know.
-* At the end of a full close the position is sometimes read as `98` or `99` for a single poll just before `0`.
+* At the end of a full close the position is read as `98` or `99` for one to two seconds after `0` (seen at the end of every full close since 2026-12-20). The component publishes a jump of more than 20 only after it has lasted 3 seconds.
 
 ### Gate state codes (`FaseGate`)
 
@@ -161,6 +161,27 @@ Byte 0 of `cmd 0x07` follows the movement and the automatic close: `03` while mo
 | `0x0348` | 16 bytes | Control board firmware string in ASCII, terminated by `^` (for example `Merak 600 v3.14`) |
 | `0x0387` | 1 byte | Index (0–29) of the most recent alarm-history entry |
 | `0x0388` | 30 × 4 bytes | Alarm history. Each entry: byte 0 = error code, bytes 1–3 = manoeuvre counter (24-bit, big-endian) |
+| `0x0710` | 1 byte | Automatic-close delay (TCA) in seconds |
 | `0x0760` | 1 byte | Motor count: `1` or `0xFF` = single motor, `2` = two motors |
 
-Writing to the control board EEPROM changes the board's own configuration. Only do it if you know what the address holds.
+The tested board answers reads from `0x0000` to `0x07FF` (2 KB) and does not answer above that. The rows from `0x0700` to `0x07F0` are 16 bytes long, and the last byte of each is the XOR of the 15 bytes before it. The `EEPROM write` command writes a single byte, so a changed setting would also need a new checksum. This has not been tried: use the buttons on the board to change settings.
+
+Writing to the control board EEPROM changes the board's own configuration. Only do it if you know what the address holds. A full dump also contains the board's password, so do not publish one.
+
+## Error codes
+
+The error code in the alarm history is the hexadecimal number that the board shows as `ERxx`. The meanings are from the BFT Deimos Ultra BT A 400 / A 600 manual. `0x35`–`0x38` and `0xF1` were seen on the tested board.
+
+| Code | Meaning |
+| :--- | :--- |
+| `0x01` | Photocell test failed |
+| `0x02` | Safety edge test failed |
+| `0x03` / `0x04` | Opening / closing photocell test failed |
+| `0x05` | Safety edge test failed on the slave motor |
+| `0x06` | 8k2 safety edge test failed |
+| `0x1x` | Board hardware test error |
+| `0x3x` | Movement reversed because of an obstacle (Amperostop) |
+| `0x4x` | Thermal cutout |
+| `0x5x` | Communication error with remote devices |
+| `0x7x` | Internal supervision error |
+| `0xFx` | Limit switch error |

@@ -22,6 +22,9 @@ class BftUlinkCover : public cover::Cover, public Component {
  protected:
   void control(const cover::CoverCall &call) override;
   void on_status_update_(const GateStatus &status);
+  void start_target_(float target);
+  void check_target_(float pos, bool pos_valid, cover::CoverOperation op);
+  void cancel_target_(const char *reason);
 
   BftUlinkComponent *parent_{nullptr};
   bool invert_position_{false};
@@ -29,8 +32,11 @@ class BftUlinkCover : public cover::Cover, public Component {
   uint8_t position_max_{100};
   uint8_t open_dir_bit_{0};
 
-  // Optional target-position stop support
+  // Intermediate target position: move towards it and send STOP on arrival
   bool has_target_position_{false};
+  bool target_movement_seen_{false};
+  uint32_t target_started_ms_{0};
+  uint32_t target_action_count_{0};
   float target_position_{0.0f};
   bool target_opening_{true};
   bool has_published_{false};

@@ -17,6 +17,7 @@ CONF_ULINK_CONNECTED = "ulink_connected"
 CONF_MOVING = "moving"
 CONF_ERROR_ACTIVE = "error_active"
 CONF_PHOTOCELL = "photocell"
+CONF_AUTO_CLOSE_PENDING = "auto_close_pending"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -34,6 +35,9 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_PHOTOCELL): binary_sensor.binary_sensor_schema(
             device_class=DEVICE_CLASS_OCCUPANCY,
+        ),
+        cv.Optional(CONF_AUTO_CLOSE_PENDING): binary_sensor.binary_sensor_schema(
+            icon="mdi:timer-sand",
         ),
     }
 )
@@ -53,3 +57,6 @@ async def to_code(config):
     if CONF_PHOTOCELL in config:
         sens = await binary_sensor.new_binary_sensor(config[CONF_PHOTOCELL])
         cg.add(hub.set_photocell_binary_sensor(sens))
+    if CONF_AUTO_CLOSE_PENDING in config:
+        sens = await binary_sensor.new_binary_sensor(config[CONF_AUTO_CLOSE_PENDING])
+        cg.add(hub.set_auto_close_pending_binary_sensor(sens))

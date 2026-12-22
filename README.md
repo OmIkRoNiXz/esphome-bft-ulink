@@ -163,19 +163,26 @@ Open and close the gate once from Home Assistant while watching it:
 | Position never reaches 100 % | Read `Gate Position` with the gate fully open and set `position_max` to that value |
 
 > [!NOTE]
-> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested gate it runs after both a full opening and a pedestrian opening. *Stop* cancels the pending close; a stop through *Start (step-by-step)* does not. To turn it off or change the delay, use the TCA logic and TCA time settings in your control board's menu.
+> **Does the gate close by itself a minute or two after opening?** The control board does that, not this firmware. It is the board's automatic-close function, usually called **TCA** in the BFT menus. On the tested gate it runs after both a full opening and a pedestrian opening. *Stop* cancels the pending close; a stop through *Start (step-by-step)* does not. To turn it off or change the delay, use the buttons on the control board:
+>
+> 1. Press **OK** until the display shows `PARAM`, then **OK** again. Do not start with **+** or **−**: while the display is off, they open and close the gate.
+> 2. Use **+ / −** to find `TCA`, press **OK**, set the delay in seconds and confirm with **OK** (`PrG` = saved).
+> 3. To turn automatic closing off or on, do the same in the `LOGIC` menu: `TCA` = `0` or `1`.
+> 4. Press **+** and **−** together to leave the menu.
+>
+> See BFT's [Merak board sheet](https://asiakas.kotisivukone.com/files/pena.com.kotisivukone.com/BTF_puomien_asennusohjeita/D812963_04903_01.pdf) and the Deimos Ultra BT A 400 / A 600 manual: [menus and error codes](https://manualslib.es/manual/53905/Bft-Deimos-Ultra-Bt-A-400.html?page=23), [parameters](https://manualslib.es/manual/53905/Bft-Deimos-Ultra-Bt-A-400.html?page=28), [logic](https://manualslib.es/manual/53905/Bft-Deimos-Ultra-Bt-A-400.html?page=29). The board is mains powered: have the cover opened by someone qualified.
 
 For frame-level debugging, set `logger: level: VERY_VERBOSE`. The log then shows every `TX -> (...)` / `RX <- (...)` frame.
 
 ## What you get in Home Assistant
 
-* **Cover `Gate`**: open, close, stop, set position. An intermediate position is reached by starting the move and sending *Stop* when the position matches.
+* **Cover `Gate`**: open, close, stop, set position. An intermediate position is reached by starting the move and sending *Stop* when the position matches. The target is dropped if the gate stops or reverses on the way, does not start within 10 s, or gets another command from this module. *Stop* also cancels the automatic close, so the gate stays at that position.
 * **Buttons**: `Gate Start (Step-by-Step)`, `Gate Pedestrian`, `Gate 2nd Radio Channel`, `Gate Open`, `Gate Close`, `Gate Stop`, `Refresh Board Info`, `Read Alarm History`, `Restart`, `Safe Mode (OTA)`, `Factory Reset`.
   * *2nd radio channel* does whatever the second channel of your BFT remote is configured to do in the control board menu. If that channel has no function assigned, the board accepts the command and nothing happens.
   * *Factory Reset* resets the ESPHome module (Wi-Fi settings and stored state), not the gate control board.
 * **Sensors**: `Gate Position`, `Gate State Code (FaseGate)`, `Error Code (CodErr)`, `Motor Phase`, `Motor Direction`, `Last Alarm Index`, `Last Alarm Error Code`, `Last Alarm Manoeuvre Count`, `Board ID Raw`, `Inputs Diag 1`, `Inputs Diag 2`, `Wi-Fi RSSI`, `Uptime`.
-* **Text sensors**: `Gate Status`, `Control Board Firmware`, `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.
-* **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Gate Photocell` (on while the beam is interrupted), `Board Button`.
+* **Text sensors**: `Gate Status`, `Control Board Firmware`, `Last Alarm` (for example `ER36: obstacle, movement reversed (manoeuvre 1234)`), `Alarm History` (filled in by *Read Alarm History*), IP address, SSID, MAC address.
+* **Binary sensors**: `U-Link Connected`, `Gate Moving`, `Gate Error Active`, `Gate Photocell` (on while the beam is interrupted), `Gate Auto-Close Pending` (on while the gate stands open and the board's automatic-close timer runs), `Board Button`.
 * **Web UI** on port 80. It can operate the gate, so remove it or add `auth:` if your network is not trusted.
 
 ### Low-level actions
@@ -198,7 +205,8 @@ bft_ulink:
   uart_id: ulink_uart
   board_address: 0x00        # U-Link address of the control board
   poll_interval: 500ms       # status + position polling
-  diag_poll_interval: 1s     # diagnostic inputs (photocell) + last-alarm check; default 15s
+  diag_poll_interval: 1s     # diagnostic inputs (photocell); default 15s
+  alarm_poll_interval: 15s   # check for a new entry in the alarm history
   response_timeout: 200ms
   force_dual_motor: false    # default: auto-detect from EEPROM 0x0760
   direction_from_gate_state: true  # opening/closing from the gate state code (see below)
@@ -222,16 +230,17 @@ With `direction_from_gate_state: true`, the opening/closing state comes from the
 ### `sensor` / `binary_sensor` / `text_sensor` platforms
 
 * `sensor`: `gate_state`, `error_code`, `motor_a_phase`, `motor_a_direction`, `motor_a_position`, `motor_b_phase`, `motor_b_direction`, `motor_b_position`, `last_alarm_index`, `last_alarm_code`, `last_alarm_manoeuvres`, `board_id`, `diag_1`, `diag_2`
-* `binary_sensor`: `ulink_connected`, `moving`, `error_active`, `photocell` (needs a short `diag_poll_interval`, otherwise short interruptions are missed)
-* `text_sensor`: `board_firmware`, `gate_state_text`, `alarm_history`
+* `binary_sensor`: `ulink_connected`, `moving`, `error_active`, `photocell` (needs a short `diag_poll_interval`, otherwise short interruptions are missed), `auto_close_pending` (from gate state code `6`)
+* `text_sensor`: `board_firmware`, `gate_state_text`, `last_alarm_text`, `alarm_history`
 
 The U-Link protocol itself is described in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Known limitations
 
 * **Gate state codes are board-specific.** The movement codes are confirmed only on a Merak 600 (see [docs/PROTOCOL.md](docs/PROTOCOL.md#gate-state-codes-fasegate)). If Home Assistant shows the wrong direction on another board, set `direction_from_gate_state: false`.
-* **Position glitch at the end of a full close.** On the tested gate the position sometimes reads `98` or `99` for a single poll just before settling at `0`, so the position in Home Assistant may jump for about a second.
-* **Gate commands are retried** (up to 3 times) when the control board does not answer within `response_timeout`. If the board executed a command but its reply was lost, the command is sent again. For *Start (step-by-step)* that could toggle the gate twice. Repeating *Open*, *Close* or *Stop* should be harmless.
+* **Position jumps are held back for 3 seconds.** At the end of every full close the tested board reports `98` or `99` for one to two seconds after `0`. A change of more than 20 between two polls is therefore published only if the new value lasts 3 seconds. With a long `poll_interval` a fast gate could move more than that between polls, and its position would then lag by 3 seconds.
+* **Only *Open*, *Close* and *Stop* are retried** (up to 3 times) when the control board does not answer within `response_timeout`. *Start*, *Pedestrian* and *2nd radio channel* are sent once, because a repeated frame could stop or reverse the gate. If such a command gets lost, press the button again.
+* **Error texts come from the Deimos Ultra BT manual.** Other boards may use other codes.
 * **Large raw values.** `Board ID Raw` and `Inputs Diag 1/2` are published as numeric sensors. Values above 16 777 216 lose their lowest bits. The diagnostic inputs are only partly decoded, see [docs/PROTOCOL.md](docs/PROTOCOL.md).
 * **Only tested on one board.** It has not been tested on other BFT control boards (Thalia, Libra, …). Command codes and EEPROM addresses may differ there.
 * On ESPHome older than 2025.2, rename `actions:` / `action:` to `services:` / `service:` in the `api:` block.

@@ -1,5 +1,6 @@
 #include "bft_ulink.h"
 
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 
@@ -20,12 +21,36 @@ static inline int hex_to_nibble(char c) {
   return -1;
 }
 
+// Codes from the BFT Deimos Ultra BT A 400 / A 600 manual (D811980)
+const char *error_description(uint8_t code) {
+  switch (code) {
+    case 0x00: return "no error";
+    case 0x01: return "photocell test failed";
+    case 0x02: return "safety edge test failed";
+    case 0x03: return "opening photocell test failed";
+    case 0x04: return "closing photocell test failed";
+    case 0x05: return "safety edge test failed on slave motor";
+    case 0x06: return "8k2 safety edge test failed";
+    default: break;
+  }
+  switch (code >> 4) {
+    case 0x1: return "board hardware test error";
+    case 0x3: return "obstacle, movement reversed";
+    case 0x4: return "thermal cutout";
+    case 0x5: return "communication error with remote devices";
+    case 0x7: return "internal supervision error";
+    case 0xF: return "limit switch error";
+    default: return "unknown error";
+  }
+}
+
 void BftUlinkComponent::setup() {
   ESP_LOGI(TAG, "Initializing BFT U-Link master (board_addr=0x%02X, poll=%ums)", this->board_addr_,
            this->poll_interval_ms_);
   this->rx_buffer_.reserve(96);
   this->last_poll_ms_ = millis();
   this->last_diag_poll_ms_ = millis();
+  this->last_alarm_poll_ms_ = millis();
 }
 
 void BftUlinkComponent::dump_config() {
@@ -33,6 +58,7 @@ void BftUlinkComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "  Board Address: 0x%02X", this->board_addr_);
   ESP_LOGCONFIG(TAG, "  Poll Interval: %u ms", this->poll_interval_ms_);
   ESP_LOGCONFIG(TAG, "  Diag Poll Interval: %u ms", this->diag_poll_interval_ms_);
+  ESP_LOGCONFIG(TAG, "  Alarm Poll Interval: %u ms", this->alarm_poll_interval_ms_);
   ESP_LOGCONFIG(TAG, "  Response Timeout: %u ms", this->response_timeout_ms_);
   ESP_LOGCONFIG(TAG, "  Force Dual Motor: %s", YESNO(this->force_dual_motor_));
   this->check_uart_settings(38400, 1, uart::UART_CONFIG_PARITY_NONE, 8);
@@ -80,10 +106,17 @@ void BftUlinkComponent::loop() {
     return;
   }
 
-  // Slower diagnostic poll: inputs & last alarm check
+  // Diagnostic poll: inputs
   if (now - this->last_diag_poll_ms_ >= this->diag_poll_interval_ms_) {
     this->last_diag_poll_ms_ = now;
     this->schedule_diag_poll_();
+    return;
+  }
+
+  // Slow poll: check for a new alarm
+  if (now - this->last_alarm_poll_ms_ >= this->alarm_poll_interval_ms_) {
+    this->last_alarm_poll_ms_ = now;
+    this->schedule_alarm_poll_();
     return;
   }
 }
@@ -315,13 +348,19 @@ void BftUlinkComponent::send_gate_action(GateAction action) {
     case GateAction::RADIO_2CH: name = "2CH_RADIO"; break;
   }
   ESP_LOGI(TAG, "Sending gate action: %s (0x%02X)", name, static_cast<uint8_t>(action));
+  this->action_count_++;
+
+  // Repeating Stop, Open or Close does no harm. The others may work step-by-step: if only the reply was lost,
+  // a second frame would stop or reverse the gate, so they are sent once.
+  const bool safe_to_repeat =
+      action == GateAction::STOP || action == GateAction::OPEN || action == GateAction::CLOSE;
 
   UlinkTransaction tx;
   tx.cmd = ULINK_CMD_GATE_ACTION;
   tx.addr = this->board_addr_;
   tx.data[0] = static_cast<uint8_t>(action);
   tx.data_len = 1;
-  tx.retries_left = 3;
+  tx.retries_left = safe_to_repeat ? 3 : 0;
   tx.callback = [this, name](bool ok, const uint8_t resp[4]) {
     if (ok) {
       ESP_LOGI(TAG, "Action %s ACK: [%02X %02X %02X %02X]", name, resp[0], resp[1], resp[2], resp[3]);
@@ -439,6 +478,7 @@ void BftUlinkComponent::request_board_info() {
   // 4. Read initial status and alarm index
   this->schedule_status_poll_();
   this->schedule_diag_poll_();
+  this->schedule_alarm_poll_();
 }
 
 void BftUlinkComponent::read_firmware_chunk_(uint8_t chunk_idx) {
@@ -468,6 +508,28 @@ void BftUlinkComponent::read_firmware_chunk_(uint8_t chunk_idx) {
   });
 }
 
+// At the end of a full close the board reports 98 or 99 for one to two seconds after 0. The gate moves at most a
+// few percent per poll, so a larger jump is held back until the new value has lasted POSITION_JUMP_CONFIRM_MS.
+uint8_t BftUlinkComponent::filter_position_(uint8_t previous, uint8_t reading, PositionFilter &filter) {
+  const int diff = static_cast<int>(reading) - static_cast<int>(previous);
+  const bool jump = previous != 0xFF && (diff > POSITION_JUMP_LIMIT || diff < -static_cast<int>(POSITION_JUMP_LIMIT));
+  if (!jump) {
+    filter.pending = false;
+    return reading;
+  }
+  const uint32_t now = millis();
+  if (!filter.pending) {
+    filter.pending = true;
+    filter.since_ms = now;
+  }
+  if (now - filter.since_ms < POSITION_JUMP_CONFIRM_MS) {
+    return previous;
+  }
+  ESP_LOGD(TAG, "Position jump %u -> %u confirmed", previous, reading);
+  filter.pending = false;
+  return reading;
+}
+
 void BftUlinkComponent::schedule_status_poll_() {
   // 1. Read gate status (cmd 0x08)
   UlinkTransaction st;
@@ -494,7 +556,7 @@ void BftUlinkComponent::schedule_status_poll_() {
     ma.retries_left = 2;
     ma.callback = [this](bool ok_a, const uint8_t resp_a[4]) {
       if (ok_a) {
-        this->status_.motor_a_pos = resp_a[0];
+        this->status_.motor_a_pos = filter_position_(this->status_.motor_a_pos, resp_a[0], this->motor_a_pos_filter_);
       }
       if (!this->status_.single_motor) {
         // 3. Read Motor B position (cmd 0x04) for dual-motor boards
@@ -505,7 +567,8 @@ void BftUlinkComponent::schedule_status_poll_() {
         mb.retries_left = 2;
         mb.callback = [this](bool ok_b, const uint8_t resp_b[4]) {
           if (ok_b) {
-            this->status_.motor_b_pos = resp_b[0];
+            this->status_.motor_b_pos =
+                filter_position_(this->status_.motor_b_pos, resp_b[0], this->motor_b_pos_filter_);
           }
           this->publish_status_();
         };
@@ -559,7 +622,9 @@ void BftUlinkComponent::schedule_diag_poll_() {
     this->enqueue_tx_(d2, false);
   }
 #endif
+}
 
+void BftUlinkComponent::schedule_alarm_poll_() {
   // Check LastAlarm index (EEPROM 0x0387)
   this->read_eeprom_4bytes(EEPROM_ADDR_LAST_ALARM_IDX, [this](bool ok, const uint8_t resp[4]) {
     if (!ok) return;
@@ -601,13 +666,22 @@ void BftUlinkComponent::read_single_alarm_(uint8_t entry_idx) {
     if (!ok) return;
     uint8_t err_code = resp[0];
     uint32_t action_nr = (static_cast<uint32_t>(resp[1]) << 16) | (static_cast<uint32_t>(resp[2]) << 8) | resp[3];
-    ESP_LOGI(TAG, "Last Alarm [%u]: ErrorCode=%u, ActionNr=%u", entry_idx, err_code, action_nr);
+    ESP_LOGI(TAG, "Last Alarm [%u]: ER%02X (%s), ActionNr=%" PRIu32, entry_idx, err_code, error_description(err_code),
+             action_nr);
 #ifdef USE_SENSOR
     if (this->last_alarm_code_sensor_ != nullptr) {
       this->last_alarm_code_sensor_->publish_state(static_cast<float>(err_code));
     }
     if (this->last_alarm_manoeuvres_sensor_ != nullptr) {
       this->last_alarm_manoeuvres_sensor_->publish_state(static_cast<float>(action_nr));
+    }
+#endif
+#ifdef USE_TEXT_SENSOR
+    if (this->last_alarm_text_sensor_ != nullptr) {
+      char buf[80];
+      std::snprintf(buf, sizeof(buf), "ER%02X: %s (manoeuvre %" PRIu32 ")", err_code, error_description(err_code),
+                    action_nr);
+      this->last_alarm_text_sensor_->publish_state(std::string(buf));
     }
 #endif
   });
@@ -629,11 +703,12 @@ void BftUlinkComponent::read_alarm_history_entry_(uint8_t entry_idx) {
     for (const auto &e : this->alarm_history_buf_) {
       if (e.error_code == 0 && e.action_nr == 0) continue;
       char item[32];
-      std::snprintf(item, sizeof(item), "#%u:E%u@%u ", e.index, e.error_code, e.action_nr);
+      std::snprintf(item, sizeof(item), "#%u:ER%02X@%" PRIu32 " ", e.index, e.error_code, e.action_nr);
       if (summary.size() + std::strlen(item) < 240) {
         summary += item;
       }
-      ESP_LOGI(TAG, "  Alarm[%02u]: code=%u, manoeuvres=%u", e.index, e.error_code, e.action_nr);
+      ESP_LOGI(TAG, "  Alarm[%02u]: ER%02X (%s), manoeuvres=%" PRIu32, e.index, e.error_code,
+               error_description(e.error_code), e.action_nr);
     }
     if (summary.empty()) {
       summary = "No alarms";
@@ -663,9 +738,10 @@ std::string BftUlinkComponent::format_gate_state_text_() const {
   if (!this->status_.valid) {
     return "Unknown";
   }
-  char buf[48];
+  char buf[80];
   if (this->status_.error_code != 0) {
-    std::snprintf(buf, sizeof(buf), "Error %u (Gate=%u)", this->status_.error_code, this->status_.gate_phase);
+    std::snprintf(buf, sizeof(buf), "Error ER%02X: %s (Gate=%u)", this->status_.error_code,
+                  error_description(this->status_.error_code), this->status_.gate_phase);
     return std::string(buf);
   }
   if (!this->status_.is_stopped()) {
@@ -717,6 +793,11 @@ void BftUlinkComponent::publish_status_() {
   if (this->error_active_sensor_ != nullptr &&
       (!this->error_active_sensor_->has_state() || this->error_active_sensor_->state != err)) {
     this->error_active_sensor_->publish_state(err);
+  }
+  const bool auto_close = s.gate_phase == GATE_STATE_AUTO_CLOSE_PENDING;
+  if (this->auto_close_pending_sensor_ != nullptr &&
+      (!this->auto_close_pending_sensor_->has_state() || this->auto_close_pending_sensor_->state != auto_close)) {
+    this->auto_close_pending_sensor_->publish_state(auto_close);
   }
 #endif
 

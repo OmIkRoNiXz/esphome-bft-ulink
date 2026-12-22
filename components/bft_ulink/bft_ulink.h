@@ -57,6 +57,22 @@ static constexpr uint8_t ALARM_HISTORY_COUNT = 30;
 // Bits of the ULINK_CMD_READ_DIAG_1 (0x06) reply, read as a big-endian uint32 (observed on a Merak 600 v3.14)
 static constexpr uint32_t DIAG_1_PHOTOCELL = 0x10000000;  // 1 = beam interrupted
 
+// FaseGate code while the gate stands still and the automatic-close (TCA) timer runs (observed on a Merak 600 v3.14)
+static constexpr uint8_t GATE_STATE_AUTO_CLOSE_PENDING = 6;
+
+// A position change larger than POSITION_JUMP_LIMIT is published only after the new value has held for
+// POSITION_JUMP_CONFIRM_MS (see filter_position_())
+static constexpr uint8_t POSITION_JUMP_LIMIT = 20;
+static constexpr uint32_t POSITION_JUMP_CONFIRM_MS = 3000;
+
+struct PositionFilter {
+  bool pending{false};
+  uint32_t since_ms{0};
+};
+
+// Meaning of a BFT error code (hexadecimal, shown as ERxx on the control board display)
+const char *error_description(uint8_t code);
+
 // Direction of travel, as far as the status tells it
 enum class Motion : uint8_t {
   STOPPED,  // motor A (and B) idle and the gate state code is not a movement code
@@ -139,6 +155,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   void set_board_address(uint8_t addr) { this->board_addr_ = addr; }
   void set_poll_interval(uint32_t ms) { this->poll_interval_ms_ = ms; }
   void set_diag_poll_interval(uint32_t ms) { this->diag_poll_interval_ms_ = ms; }
+  void set_alarm_poll_interval(uint32_t ms) { this->alarm_poll_interval_ms_ = ms; }
   void set_response_timeout(uint32_t ms) { this->response_timeout_ms_ = ms; }
   void set_direction_from_gate_state(bool use) { this->status_.use_gate_state = use; }
   void set_force_dual_motor(bool dual) {
@@ -161,6 +178,8 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
 
   const GateStatus &get_status() const { return this->status_; }
   bool is_ulink_connected() const { return this->ulink_connected_; }
+  // Number of gate actions sent so far; lets the cover notice commands it did not send itself
+  uint32_t get_action_count() const { return this->action_count_; }
 
   // Optional sensor pointers
 #ifdef USE_SENSOR
@@ -185,12 +204,14 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   void set_moving_binary_sensor(binary_sensor::BinarySensor *s) { this->moving_sensor_ = s; }
   void set_error_active_binary_sensor(binary_sensor::BinarySensor *s) { this->error_active_sensor_ = s; }
   void set_photocell_binary_sensor(binary_sensor::BinarySensor *s) { this->photocell_sensor_ = s; }
+  void set_auto_close_pending_binary_sensor(binary_sensor::BinarySensor *s) { this->auto_close_pending_sensor_ = s; }
 #endif
 
 #ifdef USE_TEXT_SENSOR
   void set_board_firmware_text_sensor(text_sensor::TextSensor *s) { this->board_firmware_sensor_ = s; }
   void set_gate_state_text_sensor(text_sensor::TextSensor *s) { this->gate_state_text_sensor_ = s; }
   void set_alarm_history_text_sensor(text_sensor::TextSensor *s) { this->alarm_history_sensor_ = s; }
+  void set_last_alarm_text_sensor(text_sensor::TextSensor *s) { this->last_alarm_text_sensor_ = s; }
 #endif
 
  protected:
@@ -203,6 +224,7 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
 
   void schedule_status_poll_();
   void schedule_diag_poll_();
+  void schedule_alarm_poll_();
   void handle_diag_1_(uint32_t value);
   void read_firmware_chunk_(uint8_t chunk_idx);
   void read_alarm_history_entry_(uint8_t entry_idx);
@@ -211,11 +233,13 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   void update_connection_state_(bool success);
   std::string format_gate_state_text_() const;
 
+  static uint8_t filter_position_(uint8_t previous, uint8_t reading, PositionFilter &filter);
   static bool decode_ascii_hex_frame_(const std::string &frame, std::vector<uint8_t> &out);
 
   uint8_t board_addr_{0x00};
   uint32_t poll_interval_ms_{500};
   uint32_t diag_poll_interval_ms_{15000};
+  uint32_t alarm_poll_interval_ms_{15000};
   uint32_t response_timeout_ms_{200};
   bool force_dual_motor_{false};
 
@@ -232,12 +256,16 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   // Timers & state
   uint32_t last_poll_ms_{0};
   uint32_t last_diag_poll_ms_{0};
+  uint32_t last_alarm_poll_ms_{0};
+  uint32_t action_count_{0};
   bool boot_info_requested_{false};
   uint8_t consecutive_failures_{0};
   bool ulink_connected_{false};
   bool ulink_state_initialized_{false};
 
   GateStatus status_{};
+  PositionFilter motor_a_pos_filter_{};
+  PositionFilter motor_b_pos_filter_{};
   bool has_last_alarm_idx_{false};
   uint8_t last_alarm_idx_{0xFF};
 
@@ -270,12 +298,14 @@ class BftUlinkComponent : public Component, public uart::UARTDevice {
   binary_sensor::BinarySensor *moving_sensor_{nullptr};
   binary_sensor::BinarySensor *error_active_sensor_{nullptr};
   binary_sensor::BinarySensor *photocell_sensor_{nullptr};
+  binary_sensor::BinarySensor *auto_close_pending_sensor_{nullptr};
 #endif
 
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *board_firmware_sensor_{nullptr};
   text_sensor::TextSensor *gate_state_text_sensor_{nullptr};
   text_sensor::TextSensor *alarm_history_sensor_{nullptr};
+  text_sensor::TextSensor *last_alarm_text_sensor_{nullptr};
 #endif
 };
 

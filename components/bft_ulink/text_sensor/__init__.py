@@ -10,6 +10,7 @@ DEPENDENCIES = ["bft_ulink"]
 CONF_BOARD_FIRMWARE = "board_firmware"
 CONF_GATE_STATE_TEXT = "gate_state_text"
 CONF_ALARM_HISTORY = "alarm_history"
+CONF_LAST_ALARM_TEXT = "last_alarm_text"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -19,6 +20,9 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_GATE_STATE_TEXT): text_sensor.text_sensor_schema(),
         cv.Optional(CONF_ALARM_HISTORY): text_sensor.text_sensor_schema(
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        ),
+        cv.Optional(CONF_LAST_ALARM_TEXT): text_sensor.text_sensor_schema(
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
     }
@@ -36,3 +40,6 @@ async def to_code(config):
     if CONF_ALARM_HISTORY in config:
         sens = await text_sensor.new_text_sensor(config[CONF_ALARM_HISTORY])
         cg.add(hub.set_alarm_history_text_sensor(sens))
+    if CONF_LAST_ALARM_TEXT in config:
+        sens = await text_sensor.new_text_sensor(config[CONF_LAST_ALARM_TEXT])
+        cg.add(hub.set_last_alarm_text_sensor(sens))

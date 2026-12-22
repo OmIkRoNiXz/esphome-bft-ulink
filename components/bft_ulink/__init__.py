@@ -10,6 +10,7 @@ CONF_BFT_ULINK_ID = "bft_ulink_id"
 CONF_BOARD_ADDRESS = "board_address"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_DIAG_POLL_INTERVAL = "diag_poll_interval"
+CONF_ALARM_POLL_INTERVAL = "alarm_poll_interval"
 CONF_RESPONSE_TIMEOUT = "response_timeout"
 CONF_FORCE_DUAL_MOTOR = "force_dual_motor"
 CONF_DIRECTION_FROM_GATE_STATE = "direction_from_gate_state"
@@ -27,6 +28,9 @@ CONFIG_SCHEMA = (
             ): cv.positive_time_period_milliseconds,
             cv.Optional(
                 CONF_DIAG_POLL_INTERVAL, default="15s"
+            ): cv.positive_time_period_milliseconds,
+            cv.Optional(
+                CONF_ALARM_POLL_INTERVAL, default="15s"
             ): cv.positive_time_period_milliseconds,
             cv.Optional(
                 CONF_RESPONSE_TIMEOUT, default="200ms"
@@ -48,6 +52,7 @@ async def to_code(config):
     cg.add(var.set_board_address(config[CONF_BOARD_ADDRESS]))
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL]))
     cg.add(var.set_diag_poll_interval(config[CONF_DIAG_POLL_INTERVAL]))
+    cg.add(var.set_alarm_poll_interval(config[CONF_ALARM_POLL_INTERVAL]))
     cg.add(var.set_response_timeout(config[CONF_RESPONSE_TIMEOUT]))
     cg.add(var.set_force_dual_motor(config[CONF_FORCE_DUAL_MOTOR]))
     cg.add(var.set_direction_from_gate_state(config[CONF_DIRECTION_FROM_GATE_STATE]))
